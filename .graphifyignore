@@ -1,0 +1,30 @@
+# Scope of the graphify knowledge graph in graphify-out/ (see AGENTS.md):
+# application code and project documentation. .gitignore applies as well.
+
+# Rules corpus: copyrighted, very large, and not code.
+content/
+00-FORTSCHRITT.md
+
+# Third-party minified bundle, SHA-pinned.
+static/vendor/
+
+# Codex copies of .claude/ (same text, would only duplicate nodes).
+.agents/
+.codex/
+
+# Generated sheet schemas and calibration fixtures: data, not code.
+sheets/data/
+tests/fixtures/
+
+# Frozen migration history and pinned dependency lists: noise in the graph.
+migrations/
+requirements*.txt
+
+# Dated reports are history, not a description of the current code (AGENTS.md).
+docs/*-2026-*.md
+
+# Page scans and test renders: images, no structure to extract.
+*.webp
+*.png
+*.jpg
+*.jpeg

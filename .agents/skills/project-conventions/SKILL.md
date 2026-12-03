@@ -134,5 +134,7 @@ highest-consequence bug class in this app.
   jobs in the README) -- do not restate them here.
 - `.env` is never edited by an agent (a `PreToolUse` hook denies it);
   `.env.example` is the documented template.
-- `Notizbuch öffnen.onetoc2` files (OneNote) and `graphify-out/` are
-  foreign artifacts: never edit them and never stage them.
+- `Notizbuch öffnen.onetoc2` files (OneNote) are foreign artifacts: never
+  edit them and never stage them. `graphify-out/` is the generated knowledge
+  graph (`AGENTS.md`, section "Wissensgraph"): git-ignored, never edited by
+  hand, never staged.

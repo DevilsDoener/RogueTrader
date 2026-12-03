@@ -61,7 +61,8 @@ Hinweis am Dateianfang. Dazu gehören:
   Checkbox-Zahlen stehen in den Schemas, im Kalibrier-Manifest und in den Tests;
   nur datierte Prüfberichte halten ihre historischen Zahlen fest.
 - **Fremde Dateien nicht anfassen und nicht einchecken:** `Notizbuch öffnen.onetoc2`
-  (OneNote) und `graphify-out/` (Regel, nicht durch einen Hook erzwungen).
+  (OneNote). `graphify-out/` ist der generierte Wissensgraph (Abschnitt
+  „Wissensgraph“): nicht von Hand bearbeiten, nie einchecken.
 - **Agenten-Werkzeuge doppelt gepflegt:** `.claude/` (Claude Code) und
   `.agents/` + `.codex/` (Codex) enthalten dieselben Skills
   (`.claude/skills/*/SKILL.md` ↔ `.agents/skills/*/SKILL.md`, bis auf den
@@ -69,7 +70,8 @@ Hinweis am Dateianfang. Dazu gehören:
   `.codex/agents/*.toml`, dort steht der Text unverändert in
   `developer_instructions`) und MCP-Server (`.mcp.json` ↔
   `.codex/config.toml`). Wer eine Seite ändert, zieht die andere nach;
-  `.claude/` ist die Vorlage. Die Hooks in `.claude/settings.json` haben auf der
+  `.claude/` ist die Vorlage. Die Hooks in `.claude/settings.json` (Sperren für
+  `.env` und `sheets/data`, graphify-Hinweis vor Suchen und Lesen) haben auf der
   Codex-Seite keine Entsprechung.
 
 ## Tests
@@ -108,3 +110,28 @@ betroffenen App von Hand ausführen.
 
 Behauptungen wie „fertig“, „grün“ oder „behoben“ erst nach einem tatsächlich
 gelaufenen Kommando mit sichtbarer Ausgabe.
+
+## Wissensgraph (graphify)
+
+`graphify-out/` hält einen Wissensgraphen über Code und Projektdoku. Knoten
+sind Module, Klassen, Funktionen und Begriffe aus der Doku, Kanten sind
+Aufrufe, Importe und Verweise; dazu kommen Communities zusammengehöriger
+Teile. Was hineinkommt, regelt `.graphifyignore`. Das Regelwerk unter
+`content/` gehört nicht dazu. Der Ordner wird erzeugt und steht in
+`.gitignore`.
+
+- Bei Fragen zum Code zuerst den Graphen abfragen, sofern
+  `graphify-out/graph.json` existiert: `graphify query "<Frage>"`, für
+  Beziehungen `graphify path "<A>" "<B>"`, für einen einzelnen Begriff
+  `graphify explain "<Begriff>"`. Das liefert einen kleinen Ausschnitt statt
+  ganzer Dateien.
+- `graphify-out/GRAPH_REPORT.md` nur für den Architekturüberblick lesen oder
+  wenn die Abfragen nicht genug liefern.
+- Der Graph dient der Orientierung. Er ist kein verbindliches Dokument: Die
+  Datei, die man ändert, wird trotzdem gelesen, und bei Widerspruch gelten Code
+  und Fachdokumente.
+- Nach Codeänderungen hält `graphify update .` den Graphen aktuell (nur AST,
+  ohne LLM-Kosten). Im Haupt-Checkout erledigen das lokale Git-Hooks
+  (`post-commit`, `post-checkout`) nach jedem Commit und Branchwechsel; in
+  Worktrees laufen sie nicht. Geänderte Doku braucht `/graphify --update`.
+- `/graphify` startet den installierten graphify-Skill.
