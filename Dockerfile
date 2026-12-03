@@ -58,7 +58,7 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz/', timeout=3).status == 200 else 1)"]
 
-# Start: remove expired login sessions once, rotate the audit log once (the workers
+# Start: prune expired sessions and login counters; rotate the audit log (the workers
 # only append to it; in-process rotation is not safe across processes), then
 # become gunicorn (exec: it is PID 1 and receives docker's SIGTERM). A failing
 # clearsessions -- e.g. before the first migrate -- or rotate_audit_log must
@@ -69,4 +69,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # to loopback so only the on-host Caddy proxy can forward Internet traffic.
 # The wiki repository is loaded in every worker
 # (no --preload), roughly 60 MB each; --timeout 30 kills a stuck one.
-CMD ["sh", "-c", "python manage.py migrate --noinput || exit 1; python manage.py clearsessions || echo 'clearsessions failed - starting anyway' >&2; python manage.py rotate_audit_log || echo 'rotate_audit_log failed - starting anyway' >&2; exec gunicorn --bind ${GUNICORN_BIND:-0.0.0.0:8000} --workers 3 --timeout 30 --access-logfile - config.wsgi:application"]
+CMD ["sh", "-c", "python manage.py migrate --noinput || exit 1; python manage.py clearsessions || echo 'clearsessions failed - starting anyway' >&2; python manage.py rotate_audit_log || echo 'rotate_audit_log failed - starting anyway' >&2; python manage.py prune_security_logs || echo 'prune_security_logs failed - starting anyway' >&2; exec gunicorn --bind ${GUNICORN_BIND:-0.0.0.0:8000} --workers 3 --timeout 30 --access-logfile - config.wsgi:application"]
