@@ -68,6 +68,9 @@ def _remove_with_sidecars(path: Path) -> None:
 
 
 class Command(BaseCommand):
+    # The backup only needs the SQLite file; the wiki content checks (wiki.E003)
+    # must not stop it in the content-less backup sidecar container.
+    requires_system_checks = []
     help = (
         "Copy the SQLite database into BACKUP_DIR (db-YYYYMMDD-HHMMSS.sqlite3), "
         "verify the copy and delete backups older than BACKUP_KEEP_DAYS."

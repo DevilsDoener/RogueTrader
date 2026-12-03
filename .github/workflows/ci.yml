@@ -141,6 +141,9 @@ jobs:
             --publish 127.0.0.1:8000:8000 \
             --env DJANGO_SECRET_KEY="${secret}" \
             --env DJANGO_ALLOWED_HOSTS=localhost \
+            --env WIKI_CONTENT_ROOT=/content/wiki \
+            --env WIKI_STRICT_CONTENT=true \
+            --volume "${PWD}/content:/content/wiki:ro" \
             rogue-trader-portal:ci
           for attempt in $(seq 1 30); do
             status="$(curl --silent --output /dev/null --write-out '%{http_code}' \

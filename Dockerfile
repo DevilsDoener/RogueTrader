@@ -67,4 +67,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Three sync workers: one slow request no longer starves the portal, the health
 # check and the sheet autosave. The wiki repository is loaded in every worker
 # (no --preload), roughly 60 MB each; --timeout 30 kills a stuck one.
-CMD ["sh", "-c", "python manage.py clearsessions || echo 'clearsessions failed - starting anyway' >&2; python manage.py rotate_audit_log || echo 'rotate_audit_log failed - starting anyway' >&2; exec gunicorn --bind 0.0.0.0:8000 --workers 3 --timeout 30 --access-logfile - config.wsgi:application"]
+CMD ["sh", "-c", "python manage.py migrate --noinput || exit 1; python manage.py clearsessions || echo 'clearsessions failed - starting anyway' >&2; python manage.py rotate_audit_log || echo 'rotate_audit_log failed - starting anyway' >&2; exec gunicorn --bind 0.0.0.0:8000 --workers 3 --timeout 30 --access-logfile - config.wsgi:application"]

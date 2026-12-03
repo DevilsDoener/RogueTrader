@@ -35,3 +35,14 @@ tests
 conftest.py
 requirements-dev.*
 backups
+
+# Regelwerk-Text is copyrighted: it reaches the container only as the read-only
+# ./content mount (compose.yaml), never baked into the image.
+content
+00-FORTSCHRITT.md
+README.md
+AGENTS.md
+CLAUDE.md
+pytest.ini
+ruff.toml
+requirements*.in
