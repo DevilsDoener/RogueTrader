@@ -24,6 +24,7 @@
 
   // Folding and token matching: static/js/wiki-text.js (loaded before this).
   var fold = window.RTWikiText.fold;
+  var filterTokens = window.RTWikiText.filterTokens;
   var matchesAll = window.RTWikiText.matchesAll;
 
   function toArray(list) {
@@ -169,7 +170,7 @@
     }
 
     function apply() {
-      var tokens = fold(input.value).split(/\s+/).filter(Boolean);
+      var tokens = filterTokens(input.value);
       if (!tokens.length) {
         restore();
         return;

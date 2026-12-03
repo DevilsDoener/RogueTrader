@@ -18,7 +18,7 @@ SNIPPET_MAX_LENGTH = 180
 SNIPPET_ELLIPSIS = "…"
 
 
-def _casefold_with_offsets(text: str) -> tuple[str, list[int]]:
+def _casefold_with_offsets(text: str) -> tuple[str, range | list[int]]:
     """Casefold ``text`` and map every folded index back to its source index.
 
     Casefolding can lengthen a string ("ß" becomes "ss"), so an offset
@@ -30,7 +30,7 @@ def _casefold_with_offsets(text: str) -> tuple[str, list[int]]:
     if len(folded) == len(text):
         # casefold never yields an empty string for a character, so equal
         # lengths mean every character folded to exactly one.
-        return folded, list(range(len(text) + 1))
+        return folded, range(len(text) + 1)
     pieces: list[str] = []
     origin: list[int] = []
     for index, char in enumerate(text):

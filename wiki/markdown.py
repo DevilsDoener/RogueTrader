@@ -205,26 +205,27 @@ def _match_serialization(cleaned: str) -> str:
     stay as nh3 wrote them, as do the delimiting quotes of a tag.
     """
     cleaned = cleaned.replace("&nbsp;", "\u00a0")
+    if '"' not in cleaned:
+        return cleaned
     return _SERIALIZATION_RE.sub(
         lambda match: "&quot;" if match.group(0) == '"' else match.group(0), cleaned
     )
 
 
+_CLEANER = nh3.Cleaner(
+    tags=set(ALLOWED_TAGS),
+    # nh3 (ammonia) admits ``lang`` and ``title`` on every allowed tag
+    # unless the generic ``"*"`` entry says otherwise.
+    attributes={"*": set()} | {tag: set(names) for tag, names in ALLOWED_ATTRIBUTES.items()},
+    attribute_filter=_filter_attribute,
+    url_schemes=set(ALLOWED_PROTOCOLS),
+    link_rel=None,
+    strip_comments=True,
+)
+
+
 def _clean(raw_html: str) -> str:
-    return _match_serialization(
-        nh3.clean(
-            raw_html,
-            tags=set(ALLOWED_TAGS),
-            # nh3 (ammonia) admits ``lang`` and ``title`` on every allowed tag
-            # unless the generic ``"*"`` entry says otherwise.
-            attributes={"*": set()}
-            | {tag: set(names) for tag, names in ALLOWED_ATTRIBUTES.items()},
-            attribute_filter=_filter_attribute,
-            url_schemes=set(ALLOWED_PROTOCOLS),
-            link_rel=None,
-            strip_comments=True,
-        )
-    )
+    return _match_serialization(_CLEANER.clean(raw_html))
 
 
 class SafeMarkdownRenderer:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from functools import cached_property
+from os.path import realpath
 from pathlib import Path
 
 from django.conf import settings
@@ -64,6 +65,14 @@ def _library_card(chapter: WikiChapter) -> dict:
     }
 
 
+def _content_path(root: Path, filename: str) -> Path:
+    """Resolve an allow-listed chapter within the configured content tree."""
+    path = Path(realpath(root / filename, strict=True))
+    if not path.is_relative_to(Path(realpath(root, strict=True))):
+        raise PermissionError("Wiki chapter resolves outside the content root.")
+    return path
+
+
 class WikiRepository:
     """Immutable, in-memory view over the allow-listed wiki chapters."""
 
@@ -84,9 +93,8 @@ class WikiRepository:
         dropped_total = 0
 
         for ordinal, filename in enumerate(allowlist):
-            path = root / filename
             try:
-                text = path.read_text(encoding="utf-8")
+                text = _content_path(root, filename).read_text(encoding="utf-8")
             except FileNotFoundError:
                 logger.error("Wiki content file not found, skipping: %s", filename)
                 continue

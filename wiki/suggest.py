@@ -32,24 +32,22 @@ def _section_url(chapter_slug: str, section_id: str, query: str) -> str:
     return f"{base}?{urlencode({'q': query})}#sec-{section_id}"
 
 
-def _section_rank(title: str, query: str, first_token: str) -> int:
-    folded = title.casefold()
-    if folded.startswith(query):
+def _section_rank(title: str, folded_title: str, query: str, first_token: str) -> int:
+    if folded_title.startswith(query):
         return 0
     if any(word.startswith(first_token) for word in tokenize(title)):
         return 1
     return 2
 
 
-def _contains_all(tokens: list[str], text: str) -> bool:
-    folded = text.casefold()
-    return all(token in folded for token in tokens)
+def _contains_all(tokens: list[str], folded_text: str) -> bool:
+    return all(token in folded_text for token in tokens)
 
 
 def _matching_chapters(repository, tokens: list[str]) -> list:
     found = []
     for chapter in repository.chapters():
-        if _contains_all(tokens, chapter.title):
+        if _contains_all(tokens, chapter.title.casefold()):
             found.append(chapter)
             if len(found) == MAX_CHAPTERS:
                 break
@@ -74,11 +72,13 @@ def _matching_sections(
         for section in chapter.sections:
             if section.is_intro:
                 continue
-            if chapter.slug in listed and _repeats_chapter(chapter, section):
+            folded_title = section.title.casefold()
+            if not _contains_all(tokens, folded_title):
                 continue
-            if _contains_all(tokens, section.title):
-                rank = _section_rank(section.title, query, tokens[0])
-                ranked.append((rank, chapter.ordinal, section.ordinal, chapter, section))
+            if chapter.slug in listed and folded_title == chapter.title.casefold():
+                continue
+            rank = _section_rank(section.title, folded_title, query, tokens[0])
+            ranked.append((rank, chapter.ordinal, section.ordinal, chapter, section))
     ranked.sort(key=lambda item: item[:3])
     return [(chapter, section) for *_key, chapter, section in ranked[:MAX_SECTIONS]]
 
@@ -99,7 +99,8 @@ def suggest(repository, query: str) -> dict:
     if not is_searchable(query):
         return result
 
-    tokens = query.casefold().split()
+    folded_query = query.casefold()
+    tokens = folded_query.split()
 
     chapters = _matching_chapters(repository, tokens)
     listed_chapters = {chapter.slug for chapter in chapters}
@@ -114,7 +115,7 @@ def suggest(repository, query: str) -> dict:
     ]
 
     matched = _matching_sections(
-        repository, tokens, query.casefold().strip(), listed_chapters
+        repository, tokens, folded_query.strip(), listed_chapters
     )
     listed = {(chapter.slug, section.id) for chapter, section in matched}
     result["sections"] = [

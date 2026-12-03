@@ -12,6 +12,10 @@
     return String(text).toLowerCase().replace(/ß/g, "ss");
   }
 
+  function filterTokens(text) {
+    return fold(text).split(/\s+/).filter(Boolean);
+  }
+
   /* Whether every token occurs in `text` (both already folded). */
   function matchesAll(text, tokens) {
     return tokens.every(function (token) {
@@ -19,5 +23,5 @@
     });
   }
 
-  window.RTWikiText = { fold: fold, matchesAll: matchesAll };
+  window.RTWikiText = { fold: fold, filterTokens: filterTokens, matchesAll: matchesAll };
 })();

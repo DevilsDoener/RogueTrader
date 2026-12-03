@@ -137,11 +137,11 @@ class SearchIndex:
 
         if len(term) >= prefix_min_length and self._vocabulary:
             start = bisect.bisect_left(self._vocabulary, term)
-            for candidate in self._vocabulary[start:]:
+            for index in range(start, len(self._vocabulary)):
+                candidate = self._vocabulary[index]
                 if not candidate.startswith(term):
                     break
-                if candidate not in variants:
-                    variants[candidate] = PREFIX_WEIGHT
+                variants.setdefault(candidate, PREFIX_WEIGHT)
         return variants
 
     def highlight_terms(self, query: str) -> tuple[str, ...]:
@@ -205,13 +205,16 @@ class SearchIndex:
 
 
 def build_search_index(chapters: Iterable[WikiChapter]) -> SearchIndex:
+    # Reuse the same string for a word across sections and the prefix vocabulary.
+    vocabulary: dict[str, str] = {}
+
+    def count_tokens(text: str) -> Counter[str]:
+        return Counter(vocabulary.setdefault(word, word) for word in tokenize(text))
+
     entries = []
-    vocabulary: set[str] = set()
     for chapter in chapters:
         for section in chapter.sections:
-            title_tokens = Counter(tokenize(section.title))
-            body_tokens = Counter(tokenize(section.plain_text))
-            vocabulary.update(title_tokens)
-            vocabulary.update(body_tokens)
+            title_tokens = count_tokens(section.title)
+            body_tokens = count_tokens(section.plain_text)
             entries.append(IndexedSection(chapter, section, title_tokens, body_tokens))
     return SearchIndex(entries, sorted(vocabulary))

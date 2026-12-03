@@ -9,7 +9,8 @@ import pytest
 from django.apps import apps
 from django.core.exceptions import ImproperlyConfigured
 
-from wiki.content import get_repository
+from wiki.checks import UNREADABLE_FILE, check_wiki_content
+from wiki.content import WikiRepository, get_repository
 
 
 @pytest.fixture
@@ -29,6 +30,26 @@ def test_invalid_utf8_file_does_not_hide_valid_allowlisted_chapter(make_reposito
     repo = make_repository({"01-Valid.md": "# Valid\nContent", "02-Broken.md": b"\xff\xfe\x00"})
 
     assert [chapter.slug for chapter in repo.chapters()] == ["valid"]
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_allowlisted_chapters_must_resolve_inside_content_root(tmp_path, settings, absolute):
+    root = tmp_path / "content"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    (nested / "01-Valid.md").write_text("# Valid\nContent", encoding="utf-8")
+    outside = tmp_path / "02-Outside.md"
+    outside.write_text("# Outside\nOther content", encoding="utf-8")
+    settings.WIKI_CONTENT_ROOT = root
+    settings.WIKI_CONTENT_ALLOWLIST = [
+        "nested/01-Valid.md",
+        str(outside) if absolute else "../02-Outside.md",
+    ]
+
+    repository = WikiRepository.load()
+
+    assert [chapter.slug for chapter in repository.chapters()] == ["valid"]
+    assert [problem.id for problem in check_wiki_content(None)] == [UNREADABLE_FILE]
 
 
 def test_strict_mode_refuses_an_empty_wiki(tmp_path, settings, wiki_config):

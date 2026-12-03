@@ -15,6 +15,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.checks import Error, Warning as CheckWarning
 
+from .content import _content_path
 from .manifest import KNOWN_EXCLUDED
 
 MISSING_FILE = "wiki.E001"
@@ -43,7 +44,12 @@ def check_wiki_content(app_configs, **kwargs):
 
     for filename in allowlist:
         path = root / filename
-        if not path.is_file():
+        try:
+            resolved = _content_path(root, filename)
+            if not resolved.is_file():
+                raise FileNotFoundError(path)
+            resolved.read_text(encoding="utf-8")
+        except FileNotFoundError:
             problems.append(
                 Error(
                     f"Allow-listed wiki chapter is missing: {filename}",
@@ -51,9 +57,6 @@ def check_wiki_content(app_configs, **kwargs):
                     id=MISSING_FILE,
                 )
             )
-            continue
-        try:
-            path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             problems.append(
                 Error(
