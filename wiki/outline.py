@@ -203,6 +203,30 @@ def _assign_anchors(roots: Sequence[_Draft]) -> None:
             assign(draft.children, draft.anchor)
 
     assign(roots, "")
+    _resolve_collisions(roots)
+
+
+def _resolve_collisions(roots: Sequence[_Draft]) -> None:
+    """Make every anchor unique without moving one that is already unique.
+
+    The ``-2`` suffix above can land on a heading whose own slug is ``foo-2``
+    ("Foo", "Foo", "Foo 2"): two sections then share one id and the link
+    resolves to whichever comes first. Bookmarks to every heading that does not
+    collide must keep working, so the first heading in document order keeps a
+    contested anchor and only the later ones move, to the first free
+    ``<anchor>-<n>`` that no heading uses (nor has been handed out yet).
+    """
+    drafts = list(_walk(roots))
+    used = {draft.anchor for draft in drafts}
+    claimed: set[str] = set()
+    for draft in drafts:
+        if draft.anchor in claimed:
+            number = 2
+            while f"{draft.anchor}-{number}" in used:
+                number += 1
+            draft.anchor = f"{draft.anchor}-{number}"
+            used.add(draft.anchor)
+        claimed.add(draft.anchor)
 
 
 def _drop_editorial(

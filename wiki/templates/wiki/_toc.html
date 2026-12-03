@@ -12,14 +12,18 @@ client-side state to keep in sync.
 A section whose children are all leaves and number at least
 WIKI_TOC_GLOSSARY_THRESHOLD renders them as a compact index rather than a
 nested list -- without that, the talents chapter alone would put 147 entries
-in front of everything else.{% endcomment %}
+in front of everything else.
+
+Entries show the heading as plain text (`section.title`, escaped), never its
+inline HTML: a heading that contains a link would otherwise nest an <a> inside
+the entry's own <a>.{% endcomment %}
 <ul class="wiki-toc-list">
   {% for section in sections %}
     {% if not section.is_intro %}
       <li>
         {% if section.children and depth < max_depth %}
           <details class="wiki-toc-branch">
-            <summary><a href="#sec-{{ section.id }}">{{ section.title_html|safe }}</a></summary>
+            <summary><a href="#sec-{{ section.id }}">{{ section.title }}</a></summary>
             {% if section.is_glossary %}
               <div class="wiki-toc-index">
                 {% for child in section.children %}
@@ -31,7 +35,7 @@ in front of everything else.{% endcomment %}
             {% endif %}
           </details>
         {% else %}
-          <a href="#sec-{{ section.id }}">{{ section.title_html|safe }}</a>
+          <a href="#sec-{{ section.id }}">{{ section.title }}</a>
         {% endif %}
       </li>
     {% endif %}

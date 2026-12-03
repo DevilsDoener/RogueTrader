@@ -4,6 +4,7 @@ The table of contents mirrors the heading tree, with a compact index standing
 in for sections whose children are really a glossary.
 """
 import json
+import re
 
 import pytest
 from django.urls import reverse
@@ -434,3 +435,42 @@ def test_the_primary_nav_shows_bands_in_book_order_and_numerals_once(
     assert numerals.count("XIV") == 1
     assert numerals.count("·") == 1
     assert numerals.count("§") == 2
+
+
+@pytest.mark.django_db
+def test_toc_entries_are_plain_text_never_nested_links(client, user_factory, make_repository):
+    """A heading with a link must not put an <a> inside the TOC entry's <a>."""
+    make_repository(
+        {
+            "01-One.md": (
+                "# One\n\n## See [the **rules** <b>](https://example.org/x)\nintro\n\n"
+                "### Inner [more](https://example.org/y) & <i>\nbody\n\n"
+                "## Plain\np\n"
+            )
+        },
+        install=True,
+    )
+    toc = _toc(_get(client, user_factory, "one"))
+
+    toc = toc[toc.index('class="wiki-toc-list"'):]  # the entries, not the filter box above
+    assert "example.org" not in toc
+    assert "<a " in toc
+    # No anchor nested in an anchor: every <a ...> is closed before the next opens.
+    assert not re.search(r"<a\b[^>]*>(?:(?!</a>).)*<a\b", toc, re.DOTALL)
+    assert not re.search(r"<(?:strong|b|em|i|code)\b", toc)
+    assert "See the rules" in toc
+    assert "Inner more &amp; " in toc
+    assert 'href="#sec-see-the-rules-b"' in toc
+
+
+@pytest.mark.django_db
+def test_heading_permalink_is_not_nested_in_a_heading_link(client, user_factory, make_repository):
+    make_repository(
+        {"01-One.md": "# One\n\n## See [rules](https://example.org/x)\nintro\n"}, install=True
+    )
+    content = _get(client, user_factory, "one")
+    heading = re.search(r"<h2[^>]*>(.*?)</h2>", content, re.DOTALL).group(1)
+
+    # The permalink is a sibling of the heading's own link, not inside it.
+    assert re.search(r'</a><a class="wiki-anchor" href="#sec-see-rules"', heading)
+    assert not re.search(r"<a\b[^>]*>(?:(?!</a>).)*<a\b", heading, re.DOTALL)

@@ -370,3 +370,22 @@ def test_a_lone_surrogate_in_the_query_does_not_break_the_palette(
         '#auspex .auspex-option:has(.auspex-option-title:has-text("Hit Locations"))'
     ).first.wait_for()
     assert errors == []
+
+
+def test_a_new_search_clears_a_previous_request_error(page, live_server, owner, real_corpus):
+    _open_dashboard(page, live_server, owner)
+
+    def fail_once(route):
+        route.fulfill(status=500, body="boom")
+
+    page.route("**/search/suggest/**", fail_once, times=1)
+    page.keyboard.press("Control+k")
+    page.fill(PALETTE_INPUT, "talent")
+    error = page.locator("#auspex .auspex-note.is-error")
+    error.wait_for()
+
+    page.fill(PALETTE_INPUT, "talents")
+    assert error.count() == 0
+
+    page.wait_for_selector("#auspex .auspex-results [role=option]")
+    assert page.locator("#auspex .auspex-note").inner_text().strip() == ""

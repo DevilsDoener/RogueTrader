@@ -73,11 +73,13 @@ class FieldConflict(Exception):
         submitted_value: str | bool,
         current_value: str | bool,
         current_version: int,
+        calculated_fields: dict | None = None,
     ):
         self.field_id = field_id
         self.submitted_value = submitted_value
         self.current_value = current_value
         self.current_version = current_version
+        self.calculated_fields = calculated_fields or {}
         super().__init__(
             f"Field {field_id!r} was changed concurrently "
             f"(current version {current_version})"
@@ -206,6 +208,7 @@ def _apply_field_patch(
             submitted_value=value,
             current_value=old_value,
             current_version=current_version,
+            calculated_fields=calculated_fields,
         )
 
     unchanged = field_id in sheet.values and type(old_value) is type(value) and old_value == value
@@ -215,6 +218,7 @@ def _apply_field_patch(
             value=value,
             version=current_version,
             saved_at=_saved_at(sheet),
+            calculated_fields=calculated_fields or {},
         )
 
     sheet.version += 1
@@ -292,6 +296,14 @@ def patch_character_field(
     _validate_character_field(field_id, value)
 
     calculated: dict = {}
+    counterpart = characteristics.counterpart(field_id)
+    if counterpart is not None:
+        # A conflict or a no-op retry still needs to refresh the other copy.
+        # Read its stored version, which can differ on older sheets.
+        calculated[counterpart] = {
+            "value": sheet.values.get(counterpart),
+            "version": sheet.field_versions.get(counterpart, 0),
+        }
 
     def apply_character_values(locked, changed_id, changed_value) -> list[str]:
         """``on_value_applied`` callback, run only once the write happens:

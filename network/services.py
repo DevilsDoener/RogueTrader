@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from .models import NetworkChange, NetworkFigure, NetworkLink
-from .nodes import NodeRef, character_label, links_with_ends
+from .nodes import NodeRef, character_label, figure_name, links_with_ends
 
 #: Figure fields in log order, with their German labels.
 FIGURE_FIELDS = (
@@ -40,7 +40,7 @@ def _figure_details(figure: NetworkFigure) -> str:
 
 
 def node_label(figure: NetworkFigure | None, character) -> str:
-    return figure.name if figure is not None else character_label(character)
+    return figure_name(figure) if figure is not None else character_label(character)
 
 
 def link_label(link: NetworkLink) -> str:

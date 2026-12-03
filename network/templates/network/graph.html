@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static network_labels %}
 
 {% block title %}Netzwerk &ndash; Rogue Trader Portal{% endblock %}
 {% block body_class %}page-network{% endblock %}
@@ -41,11 +41,11 @@
           <li class="network-list-main">
             <span class="network-dot is-main" aria-hidden="true"></span>
             {% if character.owner_id == user.id %}
-              <a href="{% url 'sheets:character_detail' character.pk %}">{{ character.display_name|default:"Unbenannter Charakter" }}</a>
+              <a href="{% url 'sheets:character_detail' character.pk %}">{{ character|character_name }}</a>
             {% else %}
-              {{ character.display_name|default:"Unbenannter Charakter" }}
+              {{ character|character_name }}
             {% endif %}
-            <span class="network-list-meta">{{ character.owner.username }}</span>
+            <span class="network-list-meta">{{ character|player_name }}</span>
           </li>
         {% endfor %}
       </ul>
@@ -58,7 +58,7 @@
       <ul class="network-list">
         {% for figure in figures %}
           <li>
-            <a href="{% url 'network:figure_detail' figure.pk %}">{{ figure.name }}</a>
+            <a href="{% url 'network:figure_detail' figure.pk %}">{{ figure|figure_name }}</a>
             {% if figure.faction %}<span class="network-list-meta">{{ figure.faction }}</span>{% endif %}
           </li>
         {% endfor %}

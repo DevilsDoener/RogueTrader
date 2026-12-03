@@ -6,7 +6,6 @@ endpoint through the ``endpoint`` fixture of the contract tests.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -102,7 +101,7 @@ def test_a_recursion_error_while_parsing_returns_400(client, endpoint, monkeypat
     def too_deep(*args, **kwargs):
         raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
 
-    monkeypatch.setattr("sheets.views.json", SimpleNamespace(loads=too_deep))
+    monkeypatch.setattr("sheets.views.loads_strict", too_deep)
     client.force_login(endpoint.actor)
     response = endpoint.post(client, endpoint.text_field, "x", 0)
     assert response.status_code == 400

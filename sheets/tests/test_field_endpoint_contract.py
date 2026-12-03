@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from sheets.models import SheetChange
 from sheets.services import patch_character_field, patch_ship_field
 
 
@@ -204,3 +205,24 @@ def test_csrf_is_enforced(client, endpoint):
     client.handler.enforce_csrf_checks = True
     response = endpoint.post(client, endpoint.text_field, "x", 0)
     assert response.status_code == 403
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"value": "first", "value": "second", "base_version": 0}',
+        '{"value": "x", "base_version": 0, "base_version": 5}',
+        r'{"value": "x", "base_version": 0, "\u0076alue": "y"}',
+    ],
+)
+def test_duplicate_keys_return_400_and_store_nothing(client, endpoint, body):
+    client.force_login(endpoint.actor)
+    response = client.post(
+        endpoint.url(endpoint.text_field), data=body, content_type="application/json"
+    )
+    assert response.status_code == 400
+    assert "Duplicate" in response.json()["error"]
+    assert not SheetChange.objects.exists()
+    endpoint.sheet.refresh_from_db()
+    assert endpoint.text_field not in endpoint.sheet.values

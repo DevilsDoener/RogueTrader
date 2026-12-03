@@ -16,8 +16,10 @@ from .nodes import (
     character_key,
     character_name,
     figure_key,
+    figure_name,
     links_with_ends,
     main_characters,
+    player_name,
 )
 
 
@@ -27,7 +29,7 @@ def _character_node(character: CharacterSheet, user) -> dict:
         "id": character_key(character),
         "kind": "main" if character.is_favorite else "character",
         "label": character_name(character),
-        "player": character.owner.username,
+        "player": player_name(character),
         "url": reverse("sheets:character_detail", args=[character.pk]) if own else "",
     }
 
@@ -49,7 +51,7 @@ def graph_data(user) -> dict:
         {
             "id": figure_key(figure),
             "kind": "figure",
-            "label": figure.name,
+            "label": figure_name(figure),
             "faction": figure.faction,
             "metAt": figure.met_at,
             "description": figure.description,

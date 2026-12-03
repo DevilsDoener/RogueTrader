@@ -379,3 +379,43 @@ def test_ship_sheet_has_no_character_rules(client, owner, ship_sheet):
 
     assert "sheet-client-rules" not in html
 
+
+
+@pytest.mark.django_db
+def test_delete_of_a_character_removed_meanwhile_is_a_404_not_a_500(
+    client, user_factory, character_factory, monkeypatch
+):
+    """The character is gone by the time the service looks it up (concurrent delete)."""
+    from sheets import views
+
+    owner = user_factory()
+    character = character_factory(owner=owner, display_name="Gone")
+    real_delete = views.delete_character
+
+    def delete_after_someone_else(*, sheet_id, actor):
+        CharacterSheet.objects.filter(pk=sheet_id).delete()
+        return real_delete(sheet_id=sheet_id, actor=actor)
+
+    monkeypatch.setattr(views, "delete_character", delete_after_someone_else)
+    client.force_login(owner)
+
+    response = client.post(f"/characters/{character.id}/delete/")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_delete_of_an_unknown_character_is_a_404(client, user_factory):
+    import uuid
+
+    client.force_login(user_factory())
+    assert client.post(f"/characters/{uuid.uuid4()}/delete/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_admin_cannot_delete_a_character_they_do_not_own(client, user_factory, character_factory):
+    character = character_factory(owner=user_factory(), display_name="Fremd")
+    client.force_login(user_factory(is_portal_admin=True))
+
+    assert client.post(f"/characters/{character.id}/delete/").status_code == 404
+    assert CharacterSheet.objects.filter(pk=character.pk).exists()

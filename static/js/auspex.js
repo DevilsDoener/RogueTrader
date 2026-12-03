@@ -387,12 +387,15 @@
     var query = input.value;
     allLink.setAttribute("href", fullSearchHref(query));
     cancelDebounce();
+    cancelScan();
+    if (note.classList.contains("is-error")) {
+      showNote("", false);
+    }
     // Whatever is highlighted belongs to the previous query: Enter now means
     // "search the full text" until the reader picks a fresh suggestion.
     setActive(-1);
 
     if (!isLongEnough(query)) {
-      cancelScan();
       renderRecent();
       return;
     }

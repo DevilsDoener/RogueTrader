@@ -200,8 +200,8 @@
         input.value = conflict.current_value == null ? "" : String(conflict.current_value);
         refreshField(input);
       }
-      updateCharacteristic(input);
       input.dataset.version = String(conflict.current_version);
+      applyDerivedFields(input, readValue(input), conflict.calculated_fields);
       closeConflictPanel(input);
       setStatus("Gespeichert");
     });
@@ -236,14 +236,14 @@
   function applyDerivedFields(input, value, calculated) {
     for (const [id, derived] of Object.entries(calculated || {})) {
       const target = root.querySelector('[data-field-id="' + id + '"]');
-      if (!target) continue;
+      if (!target || Number(target.dataset.version) > derived.version) continue;
       target.dataset.version = String(derived.version);
       // A newer unsaved input must retain its live preview.
       if (readValue(input) === value) {
         if (target.type === "checkbox") {
           target.checked = Boolean(derived.value);
         } else {
-          target.value = derived.value;
+          target.value = derived.value == null ? "" : String(derived.value);
           refreshField(target);
         }
       }

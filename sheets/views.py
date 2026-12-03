@@ -8,8 +8,6 @@ owner mutation -- and only ever render the sheet read-only.
 """
 from __future__ import annotations
 
-import json
-
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404, JsonResponse
@@ -23,6 +21,7 @@ from . import viewer
 from .cards import character_card
 from .forms import CharacterCreateForm
 from .history import format_value, history_rows
+from .jsonbody import DuplicateKeyError, loads_strict
 from .models import CharacterSheet, SheetChange, ShipSheet
 from .permissions import characters_owned_by
 from .services import (
@@ -143,7 +142,9 @@ def _parse_patch_body(request):
         return _json_error("Die Anfrage ist zu groß.", 413)
 
     try:
-        payload = json.loads(raw.decode("utf-8") or "null")
+        payload = loads_strict(raw.decode("utf-8") or "null")
+    except DuplicateKeyError:
+        return _json_error("Duplicate keys are not allowed in the JSON body", 400)
     except (ValueError, UnicodeDecodeError, RecursionError):
         return _json_error("Malformed JSON body", 400)
 
@@ -179,15 +180,15 @@ def _field_update_response(request, patch_fn, **patch_kwargs):
     except FieldValidationError as exc:
         return JsonResponse({"field_id": exc.field_id, "error": exc.message}, status=422)
     except FieldConflict as exc:
-        return JsonResponse(
-            {
-                "field_id": exc.field_id,
-                "submitted_value": exc.submitted_value,
-                "current_value": exc.current_value,
-                "current_version": exc.current_version,
-            },
-            status=409,
-        )
+        body = {
+            "field_id": exc.field_id,
+            "submitted_value": exc.submitted_value,
+            "current_value": exc.current_value,
+            "current_version": exc.current_version,
+        }
+        if exc.calculated_fields:
+            body["calculated_fields"] = exc.calculated_fields
+        return JsonResponse(body, status=409)
 
     body = {
         "field_id": result.field_id,
@@ -243,8 +244,10 @@ class CharacterDeleteView(LoginRequiredMixin, View):
         return render(request, self.template_name, {"character": character})
 
     def post(self, request, pk):
-        character = get_object_or_404(characters_owned_by(request.user), pk=pk)
-        delete_character(sheet_id=character.pk, actor=request.user)
+        try:
+            delete_character(sheet_id=pk, actor=request.user)
+        except SheetNotFound as exc:
+            raise Http404("Character not found") from exc
         return redirect(character_list_all_url())
 
 
