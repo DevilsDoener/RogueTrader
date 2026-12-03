@@ -36,6 +36,43 @@ def test_changing_temporary_password_restores_access(client, user_factory):
 
 
 @pytest.mark.django_db
+def test_required_change_keeps_a_concurrent_role_revocation(client, user_factory, monkeypatch):
+    """The change writes only its own columns. A demotion another admin
+    commits while the form is being validated must survive it."""
+    from django.contrib.auth import get_user_model
+
+    from accounts.forms import RequiredPasswordChangeForm
+
+    user = user_factory(
+        password="Temp-Only-42!", must_change_password=True, is_portal_admin=True
+    )
+    assert client.login(username=user.username, password="Temp-Only-42!")
+    original_clean = RequiredPasswordChangeForm.clean
+
+    def clean_then_revoke(form):
+        cleaned = original_clean(form)
+        get_user_model().objects.filter(pk=user.pk).update(is_portal_admin=False)
+        return cleaned
+
+    monkeypatch.setattr(RequiredPasswordChangeForm, "clean", clean_then_revoke)
+
+    response = client.post(
+        reverse("accounts:change_required"),
+        {
+            "old_password": "Temp-Only-42!",
+            "new_password1": "Safer-Password-43!",
+            "new_password2": "Safer-Password-43!",
+        },
+    )
+
+    user.refresh_from_db()
+    assert response.status_code == 302
+    assert user.must_change_password is False
+    assert user.check_password("Safer-Password-43!")
+    assert user.is_portal_admin is False
+
+
+@pytest.mark.django_db
 def test_required_change_rejects_current_temporary_password(client, user_factory):
     temporary_password = "Temp-Only-42!"
     user = user_factory(password=temporary_password, must_change_password=True)

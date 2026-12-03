@@ -148,9 +148,12 @@ def change_required(request):
     form = RequiredPasswordChangeForm(request.user, request.POST or None, locked=locked)
     if request.method == "POST":
         if form.is_valid():
-            user = form.save()
+            # Write only the columns this view owns. A full save of the user
+            # loaded at the start of the request would put back a role,
+            # active flag or reset that another admin committed meanwhile.
+            user = form.save(commit=False)
             user.must_change_password = False
-            user.save(update_fields=["must_change_password"])
+            user.save(update_fields=["password", "must_change_password"])
             update_session_auth_hash(request, user)
             throttle.reset(counter)
             _log_login_event(
