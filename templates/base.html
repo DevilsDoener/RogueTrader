@@ -156,7 +156,8 @@
     </dialog>
     {% comment %}Deferred scripts run in document order. wiki-recent.js serves
        Auspex, the chapter reader, and the library. wiki-text.js serves the
-       reader and the library, whose scripts are loaded in extra_scripts.{% endcomment %}
+       reader and the library, whose scripts are loaded in extra_scripts. Both
+       helpers must therefore stay above auspex.js and extra_scripts.{% endcomment %}
     <script defer src="{% static 'js/nav-chapters.js' %}"></script>
     <script defer src="{% static 'js/wiki-text.js' %}"></script>
     <script defer src="{% static 'js/wiki-recent.js' %}"></script>
