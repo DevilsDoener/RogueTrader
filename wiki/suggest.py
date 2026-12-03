@@ -75,7 +75,7 @@ def _matching_sections(
             folded_title = section.title.casefold()
             if not _contains_all(tokens, folded_title):
                 continue
-            if chapter.slug in listed and folded_title == chapter.title.casefold():
+            if chapter.slug in listed and _repeats_chapter(chapter, section):
                 continue
             rank = _section_rank(section.title, folded_title, query, tokens[0])
             ranked.append((rank, chapter.ordinal, section.ordinal, chapter, section))

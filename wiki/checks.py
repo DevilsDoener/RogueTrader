@@ -15,12 +15,13 @@ from pathlib import Path
 from django.conf import settings
 from django.core.checks import Error, Warning as CheckWarning
 
-from .content import _content_path
+from .content import ContentOutsideRoot, content_path
 from .manifest import KNOWN_EXCLUDED
 
 MISSING_FILE = "wiki.E001"
 UNREADABLE_FILE = "wiki.E002"
 MISSING_ROOT = "wiki.E003"
+OUTSIDE_ROOT = "wiki.E004"
 UNLISTED_FILE = "wiki.W001"
 
 
@@ -44,17 +45,26 @@ def check_wiki_content(app_configs, **kwargs):
 
     for filename in allowlist:
         path = root / filename
-        try:
-            resolved = _content_path(root, filename)
-            if not resolved.is_file():
-                raise FileNotFoundError(path)
-            resolved.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        if not path.is_file():
             problems.append(
                 Error(
                     f"Allow-listed wiki chapter is missing: {filename}",
                     hint=f"Expected it at {path}.",
                     id=MISSING_FILE,
+                )
+            )
+            continue
+        try:
+            content_path(root, filename).read_text(encoding="utf-8")
+        except ContentOutsideRoot:
+            problems.append(
+                Error(
+                    f"Allow-listed wiki chapter lies outside WIKI_CONTENT_ROOT: {filename}",
+                    hint=(
+                        "List chapters by their path inside the content tree. '..', "
+                        "absolute paths and symlinks that lead out of it are refused."
+                    ),
+                    id=OUTSIDE_ROOT,
                 )
             )
         except (OSError, UnicodeDecodeError) as exc:

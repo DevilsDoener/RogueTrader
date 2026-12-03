@@ -65,11 +65,20 @@ def _library_card(chapter: WikiChapter) -> dict:
     }
 
 
-def _content_path(root: Path, filename: str) -> Path:
-    """Resolve an allow-listed chapter within the configured content tree."""
+class ContentOutsideRoot(ValueError):
+    """An allow-listed chapter resolves to a file outside ``WIKI_CONTENT_ROOT``."""
+
+
+def content_path(root: Path, filename: str) -> Path:
+    """Resolve an allow-listed chapter within the configured content tree.
+
+    A missing or unreachable file raises the same ``OSError`` a plain read
+    would. ``..``, an absolute path or a symlink that leads out of the tree
+    raises :class:`ContentOutsideRoot`.
+    """
     path = Path(realpath(root / filename, strict=True))
     if not path.is_relative_to(Path(realpath(root, strict=True))):
-        raise PermissionError("Wiki chapter resolves outside the content root.")
+        raise ContentOutsideRoot(filename)
     return path
 
 
@@ -94,9 +103,14 @@ class WikiRepository:
 
         for ordinal, filename in enumerate(allowlist):
             try:
-                text = _content_path(root, filename).read_text(encoding="utf-8")
+                text = content_path(root, filename).read_text(encoding="utf-8")
             except FileNotFoundError:
                 logger.error("Wiki content file not found, skipping: %s", filename)
+                continue
+            except ContentOutsideRoot:
+                logger.error(
+                    "Wiki content file lies outside WIKI_CONTENT_ROOT, skipping: %s", filename
+                )
                 continue
             except (OSError, UnicodeDecodeError) as exc:
                 logger.error(

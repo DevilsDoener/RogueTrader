@@ -9,7 +9,7 @@ import pytest
 from django.apps import apps
 from django.core.exceptions import ImproperlyConfigured
 
-from wiki.checks import UNREADABLE_FILE, check_wiki_content
+from wiki.checks import OUTSIDE_ROOT, check_wiki_content
 from wiki.content import WikiRepository, get_repository
 
 
@@ -33,7 +33,9 @@ def test_invalid_utf8_file_does_not_hide_valid_allowlisted_chapter(make_reposito
 
 
 @pytest.mark.parametrize("absolute", [False, True])
-def test_allowlisted_chapters_must_resolve_inside_content_root(tmp_path, settings, absolute):
+def test_allowlisted_chapters_must_resolve_inside_content_root(
+    tmp_path, settings, caplog, absolute
+):
     root = tmp_path / "content"
     nested = root / "nested"
     nested.mkdir(parents=True)
@@ -49,7 +51,8 @@ def test_allowlisted_chapters_must_resolve_inside_content_root(tmp_path, setting
     repository = WikiRepository.load()
 
     assert [chapter.slug for chapter in repository.chapters()] == ["valid"]
-    assert [problem.id for problem in check_wiki_content(None)] == [UNREADABLE_FILE]
+    assert "lies outside WIKI_CONTENT_ROOT" in caplog.text
+    assert [problem.id for problem in check_wiki_content(None)] == [OUTSIDE_ROOT]
 
 
 def test_strict_mode_refuses_an_empty_wiki(tmp_path, settings, wiki_config):
