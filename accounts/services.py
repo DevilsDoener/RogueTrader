@@ -58,16 +58,21 @@ def _require_not_self_deactivation(actor, user, active: bool) -> None:
         _refuse(actor, user, "deactivate-self", "Du kannst dein eigenes Konto nicht deaktivieren.")
 
 
+def _has_other_active_portal_admin(user) -> bool:
+    """Whether an active portal admin other than ``user`` exists."""
+    return (
+        get_user_model()
+        .objects.filter(is_portal_admin=True, is_active=True)
+        .exclude(pk=user.pk)
+        .exists()
+    )
+
+
 def _require_another_active_portal_admin(actor, user, active: bool) -> None:
     """Deactivating a portal admin must leave at least one active one."""
     if active or not user.is_portal_admin:
         return
-    others = (
-        get_user_model()
-        .objects.filter(is_portal_admin=True, is_active=True)
-        .exclude(pk=user.pk)
-    )
-    if not others.exists():
+    if not _has_other_active_portal_admin(user):
         _refuse(
             actor,
             user,
@@ -88,12 +93,7 @@ def _require_role_change_allowed(actor, user, portal_admin: bool) -> None:
             "Du kannst dir die Admin-Rolle nicht selbst entziehen. "
             "Bitte einen anderen Portal-Administrator darum.",
         )
-    others = (
-        get_user_model()
-        .objects.filter(is_portal_admin=True, is_active=True)
-        .exclude(pk=user.pk)
-    )
-    if not others.exists():
+    if not _has_other_active_portal_admin(user):
         _refuse(
             actor,
             user,
@@ -233,19 +233,13 @@ def delete_managed_user(*, actor, user) -> None:
     _require_manageable_user(actor, user)
     if user.pk == actor.pk:
         _refuse(actor, user, "delete-self", "Du kannst dein eigenes Konto nicht löschen.")
-    if user.is_portal_admin:
-        others = (
-            get_user_model()
-            .objects.filter(is_portal_admin=True, is_active=True)
-            .exclude(pk=user.pk)
+    if user.is_portal_admin and not _has_other_active_portal_admin(user):
+        _refuse(
+            actor,
+            user,
+            "delete-last-admin",
+            "Das ist der letzte aktive Portal-Administrator und kann nicht gelöscht werden.",
         )
-        if not others.exists():
-            _refuse(
-                actor,
-                user,
-                "delete-last-admin",
-                "Das ist der letzte aktive Portal-Administrator und kann nicht gelöscht werden.",
-            )
     summary = deletion_summary(user)
     _log_managed_account_event(
         "managed_account_deleted",

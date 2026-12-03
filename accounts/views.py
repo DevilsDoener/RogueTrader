@@ -131,10 +131,10 @@ def login_view(request):
 @require_POST
 def logout_view(request):
     if request.user.is_authenticated:
-        audit_logger.info(
-            "logout username=%r source_ip=%s",
-            request.user.get_username()[:_LOGGED_USERNAME_LENGTH],
-            throttle.client_address(request),
+        _log_login_event(
+            "logout",
+            username=request.user.get_username(),
+            source_ip=throttle.client_address(request),
         )
     logout(request)
     return redirect("accounts:login")
@@ -153,10 +153,10 @@ def change_required(request):
             user.save(update_fields=["must_change_password"])
             update_session_auth_hash(request, user)
             throttle.reset(counter)
-            audit_logger.info(
-                "password_changed username=%r source_ip=%s",
-                user.get_username()[:_LOGGED_USERNAME_LENGTH],
-                throttle.client_address(request),
+            _log_login_event(
+                "password_changed",
+                username=user.get_username(),
+                source_ip=throttle.client_address(request),
             )
             return redirect("dashboard")
         if "old_password" in form.errors and not locked:

@@ -47,7 +47,6 @@ from .models import LoginThrottle
 
 THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_PAIR_LIMIT = 5
-THROTTLE_LIMIT = LOGIN_PAIR_LIMIT  # historic name of the per-pair limit
 LOGIN_USER_LIMIT = 20
 LOGIN_SOURCE_LIMIT = 20
 LOGIN_DEVICE_LIMIT = 10
