@@ -372,7 +372,11 @@ class ShipHistoryListView(LoginRequiredMixin, View):
     def get(self, request, pk):
         ship = _ship_or_404(pk, request.user)
 
-        changes = ship.changes.select_related("actor").order_by("-changed_at", "-id")
+        changes = (
+            ship.changes.select_related("actor")
+            .defer("old_value", "new_value")
+            .order_by("-changed_at", "-id")
+        )
         paginator = Paginator(changes, SHIP_HISTORY_PAGE_SIZE)
         page_obj = paginator.get_page(request.GET.get("page"))
         rows = history_rows(ship, page_obj.object_list)

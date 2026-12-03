@@ -24,4 +24,5 @@ def calculate(value):
         or len(value) > MAX_DIGITS
     ):
         raise ValueError("Half Move must be a non-negative whole number")
-    return {field: str(int(value) * factor) for field, factor in FACTORS.items()}
+    half_move = int(value)
+    return {field: str(half_move * factor) for field, factor in FACTORS.items()}

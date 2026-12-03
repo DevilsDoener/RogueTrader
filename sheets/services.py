@@ -94,15 +94,11 @@ def _find_character_field_spec(field_id: str) -> schema.FieldSpec:
 
 
 def _validate_character_field(field_id: str, value) -> None:
-    field_spec = _find_character_field_spec(field_id)
-    if field_spec.read_only:
-        raise FieldValidationError(
-            field_id=field_id, message="Dieses Feld wird aus Half Move berechnet."
-        )
-    try:
-        field_spec.validate_value(value)
-    except schema.SchemaError as exc:
-        raise FieldValidationError(field_id=field_id, message=str(exc)) from exc
+    _validate_writable_field(
+        _find_character_field_spec(field_id),
+        value,
+        read_only_message="Dieses Feld wird aus Half Move berechnet.",
+    )
 
 
 def _validate_ship_field(field_id: str, value) -> None:
@@ -111,12 +107,20 @@ def _validate_ship_field(field_id: str, value) -> None:
         field_spec = page_schema.field_by_id(field_id)
     except schema.SchemaError as exc:
         raise FieldValidationError(field_id=field_id, message=str(exc)) from exc
+    _validate_writable_field(
+        field_spec, value, read_only_message="Dieses Feld ist schreibgeschützt."
+    )
+
+
+def _validate_writable_field(
+    field_spec: schema.FieldSpec, value, *, read_only_message: str
+) -> None:
     if field_spec.read_only:
-        raise FieldValidationError(field_id=field_id, message="Dieses Feld ist schreibgeschützt.")
+        raise FieldValidationError(field_id=field_spec.id, message=read_only_message)
     try:
         field_spec.validate_value(value)
     except schema.SchemaError as exc:
-        raise FieldValidationError(field_id=field_id, message=str(exc)) from exc
+        raise FieldValidationError(field_id=field_spec.id, message=str(exc)) from exc
 
 
 def get_ship_for_view(*, sheet_id: uuid.UUID, actor) -> ShipSheet:
@@ -171,7 +175,6 @@ def _apply_field_patch(
     field_id: str,
     value,
     base_version: int,
-    validate,
     on_value_applied=None,
     calculated_fields: dict | None = None,
     derived_consistent=None,
@@ -181,17 +184,12 @@ def _apply_field_patch(
     :func:`patch_ship_field`.
 
     ``sheet`` must already have been fetched with ``select_for_update()``
-    inside an active transaction, and any permission check must already have
-    passed -- this helper only owns the concurrency-critical part that is
-    identical for both sheet types. ``validate`` raises
-    :class:`FieldValidationError` for an unknown/invalid field. The audit
-    :class:`~sheets.models.SheetChange` is written by :func:`_record_change`.
-    ``on_value_applied``, if
-    given, runs *after* the conflict check passes but *before* saving, so a
-    caller can apply model-specific side effects (e.g. syncing
-    ``CharacterSheet.display_name``) exactly once, only on a successful
-    write -- it returns any extra field names that need to be added to
-    ``update_fields``. ``calculated_fields`` (filled in by that callback) is
+    inside an active transaction, with permission and field validation already
+    checked. The audit :class:`~sheets.models.SheetChange` is written by
+    :func:`_record_change`. ``on_value_applied``, if given, runs only when a
+    write will proceed. It applies model-specific changes before saving and
+    returns any extra model field names to add to ``update_fields``.
+    ``calculated_fields`` (filled in by that callback) is
     passed through to :attr:`PatchResult.calculated_fields`.
 
     Writing the value a field already holds is a no-op: nothing is saved or
@@ -200,8 +198,6 @@ def _apply_field_patch(
     every server-derived counterpart already holds its derived value; if one
     has drifted, the write goes through so the derived fields are resynced.
     """
-    validate(field_id, value)
-
     current_version = sheet.field_versions.get(field_id, 0)
     old_value = sheet.values.get(field_id)
     if current_version != base_version:
@@ -219,7 +215,6 @@ def _apply_field_patch(
             value=value,
             version=current_version,
             saved_at=_saved_at(sheet),
-            calculated_fields={},
         )
 
     sheet.version += 1
@@ -227,7 +222,7 @@ def _apply_field_patch(
     sheet.field_versions[field_id] = sheet.version
     update_fields = ["values", "field_versions", "version"]
     if on_value_applied is not None:
-        update_fields.extend(on_value_applied(sheet, field_id, value) or [])
+        update_fields.extend(on_value_applied(sheet, field_id, value))
     sheet.save(update_fields=update_fields)
 
     _record_change(sheet, actor=actor, field_id=field_id, old_value=old_value, new_value=value)
@@ -270,24 +265,26 @@ def _write_derived_field(
     calculated[field_id] = {"value": value, "version": sheet.version}
 
 
-@transaction.atomic
-def patch_character_field(
-    *, sheet_id: uuid.UUID, actor, field_id: str, value, base_version: int
-) -> PatchResult:
+def _locked_owned_character(sheet_id: uuid.UUID, actor) -> CharacterSheet:
+    """Get the actor's character for mutation inside an active transaction."""
     try:
         sheet = CharacterSheet.objects.select_for_update().get(pk=sheet_id)
     except CharacterSheet.DoesNotExist as exc:
         raise SheetNotFound(f"No character sheet {sheet_id}") from exc
 
-    # Permission check happens before anything else is revealed about the
-    # sheet's contents. Mutation is owner-only: a portal admin can *read* a
-    # character they don't own (through the separate admin views) but attempting
-    # to mutate or delete it is indistinguishable from the sheet not
-    # existing at all -- the service only ever raises SheetNotFound /
-    # FieldValidationError / FieldConflict, never a separate
-    # permission-denied exception.
+    # Admin read access uses separate views. A foreign character and a
+    # missing character both raise SheetNotFound for any mutation.
     if not can_mutate_character(actor, sheet):
         raise SheetNotFound(f"No character sheet {sheet_id}")
+    return sheet
+
+
+@transaction.atomic
+def patch_character_field(
+    *, sheet_id: uuid.UUID, actor, field_id: str, value, base_version: int
+) -> PatchResult:
+    sheet = _locked_owned_character(sheet_id, actor)
+    _validate_character_field(field_id, value)
 
     calculated: dict = {}
 
@@ -320,7 +317,6 @@ def patch_character_field(
         field_id=field_id,
         value=value,
         base_version=base_version,
-        validate=_validate_character_field,
         on_value_applied=apply_character_values,
         calculated_fields=calculated,
         derived_consistent=derived_consistent,
@@ -343,26 +339,19 @@ def patch_ship_field(
     if not can_mutate_ship(actor):
         raise SheetNotFound(f"No ship sheet {sheet_id}")
 
+    _validate_ship_field(field_id, value)
     return _apply_field_patch(
         sheet,
         actor=actor,
         field_id=field_id,
         value=value,
         base_version=base_version,
-        validate=_validate_ship_field,
     )
 
 
 @transaction.atomic
 def delete_character(*, sheet_id: uuid.UUID, actor) -> None:
-    try:
-        sheet = CharacterSheet.objects.select_for_update().get(pk=sheet_id)
-    except CharacterSheet.DoesNotExist as exc:
-        raise SheetNotFound(f"No character sheet {sheet_id}") from exc
-
-    if not can_mutate_character(actor, sheet):
-        raise SheetNotFound(f"No character sheet {sheet_id}")
-
+    sheet = _locked_owned_character(sheet_id, actor)
     sheet.delete()
 
 
@@ -375,14 +364,7 @@ def set_character_favorite(*, sheet_id: uuid.UUID, actor, favorite: bool) -> Non
     previous favourite first, so the "one favourite per owner" constraint holds.
     Not a sheet field, so it writes no :class:`~sheets.models.SheetChange`.
     """
-    try:
-        sheet = CharacterSheet.objects.select_for_update().get(pk=sheet_id)
-    except CharacterSheet.DoesNotExist as exc:
-        raise SheetNotFound(f"No character sheet {sheet_id}") from exc
-
-    if not can_mutate_character(actor, sheet):
-        raise SheetNotFound(f"No character sheet {sheet_id}")
-
+    sheet = _locked_owned_character(sheet_id, actor)
     if favorite:
         CharacterSheet.objects.filter(owner_id=sheet.owner_id, is_favorite=True).exclude(
             pk=sheet.pk

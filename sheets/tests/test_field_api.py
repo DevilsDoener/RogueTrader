@@ -21,9 +21,10 @@ def _patch(client, character, field_id, value, base_version):
 
 
 @pytest.mark.django_db
-def test_foreign_user_receives_404(client, owner, other_user, character_sheet):
+@pytest.mark.parametrize("field_id", ["c1_character_name", "not_a_real_field"])
+def test_foreign_user_receives_404(client, other_user, character_sheet, field_id):
     client.force_login(other_user)
-    response = _patch(client, character_sheet, "c1_character_name", "Hacked", 0)
+    response = _patch(client, character_sheet, field_id, "Hacked", 0)
     assert response.status_code == 404
     character_sheet.refresh_from_db()
     assert character_sheet.values == {}

@@ -93,6 +93,8 @@ def test_ship_history_records_actor_without_rendering_values_in_list(
     response = client.get(f"/ships/{ship_sheet.id}/history/")
     assert_contains(response, user.username)
     assert_not_contains(response, "Rosinante")
+    change = response.context["rows"][0]["change"]
+    assert {"old_value", "new_value"} <= change.get_deferred_fields()
 
 
 @pytest.mark.django_db
