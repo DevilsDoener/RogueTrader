@@ -61,9 +61,7 @@ class ExtractedPage(NamedTuple):
 
 def _pdfinfo_path(pdftoppm_path: Path) -> Path:
     """Return the expected path to ``pdfinfo`` alongside ``pdftoppm``."""
-    suffix = pdftoppm_path.suffix
-    name = "pdfinfo" + suffix
-    return pdftoppm_path.with_name(name)
+    return pdftoppm_path.with_name("pdfinfo" + pdftoppm_path.suffix)
 
 
 def _get_page_count(pdf_path: Path, pdftoppm_path: Path) -> int:
@@ -123,8 +121,7 @@ def _render_page(
 
 def _strip_metadata(image: Image.Image) -> Image.Image:
     """Return a copy of ``image`` with no embedded metadata (EXIF/ICC/etc.)."""
-    clean = Image.frombytes(image.mode, image.size, image.tobytes())
-    return clean
+    return Image.frombytes(image.mode, image.size, image.tobytes())
 
 
 def _sha256_of(path: Path) -> str:
@@ -188,7 +185,7 @@ def extract_assets(
             with Image.open(png_path) as raw_image:
                 image = raw_image.convert("RGB")
 
-                if stem == "ship-page":
+                if stem == SHIP_PAGE[1]:
                     if rotate_ship_page:
                         # PIL's rotate() is counter-clockwise for positive
                         # angles; pass the negative so --rotate-403 90 means

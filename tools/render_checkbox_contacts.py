@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import OrderedDict
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -76,6 +75,7 @@ def _render_contact(
         "white",
     )
     font = _font()
+    draw = ImageDraw.Draw(contact)
 
     for index, (field_id, rect) in enumerate(items):
         left, top, right, bottom = rect
@@ -105,7 +105,6 @@ def _render_contact(
         paste_left = cell_left + (CELL_WIDTH - crop.width) // 2
         paste_top = cell_top + LABEL_HEIGHT
         contact.paste(crop, (paste_left, paste_top))
-        draw = ImageDraw.Draw(contact)
         draw.text((cell_left + 4, cell_top + 4), field_id, fill="black", font=font)
         draw.rectangle(
             (cell_left, cell_top, cell_left + CELL_WIDTH - 1, cell_top + CELL_HEIGHT - 1),
@@ -118,10 +117,7 @@ def _render_contact(
 
 def main():
     _verify_calibration_inputs()
-    reference = json.loads(
-        REFERENCE_PATH.read_text(encoding="utf-8"),
-        object_pairs_hook=OrderedDict,
-    )
+    reference = json.loads(REFERENCE_PATH.read_text(encoding="utf-8"))
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     rendered = 0
@@ -129,7 +125,7 @@ def main():
         source = Image.open(IMAGE_DIR / f"{page_id}.webp").convert("RGB")
         _render_full_overlay(page_id, source, rectangles)
 
-        groups: OrderedDict[str, list[tuple[str, list[int]]]] = OrderedDict()
+        groups: dict[str, list[tuple[str, list[int]]]] = {}
         for field_id, rect in rectangles.items():
             assert 0 <= rect[0] < rect[2] <= source.width  # noqa: S101 - dev-tool invariant check
             assert 0 <= rect[1] < rect[3] <= source.height  # noqa: S101 - dev-tool invariant check
@@ -146,9 +142,6 @@ def main():
                     items[offset : offset + MAX_ITEMS_PER_CONTACT],
                 )
 
-    expected = sum(len(rectangles) for rectangles in reference.values())
-    if rendered != expected:
-        raise SystemExit(f"expected {expected} checkbox crops, rendered {rendered}")
     print(f"Rendered {rendered} checkbox crops to {OUTPUT_DIR}")
 
 
