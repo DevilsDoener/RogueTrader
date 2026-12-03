@@ -59,22 +59,20 @@
      emoji). Replace each one with U+FFFD first, so a broken paste cannot
      stop the palette from updating. */
   function encodeQuery(query) {
-    var clean = query;
     if (typeof query.toWellFormed === "function") {
-      clean = query.toWellFormed();
-    } else {
-      clean = "";
-      for (var i = 0; i < query.length; i += 1) {
-        var unit = query.charCodeAt(i);
-        var next = query.charCodeAt(i + 1);
-        if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-          clean += query.charAt(i) + query.charAt(i + 1);
-          i += 1;
-        } else if (unit >= 0xd800 && unit <= 0xdfff) {
-          clean += String.fromCharCode(0xfffd);
-        } else {
-          clean += query.charAt(i);
-        }
+      return encodeURIComponent(query.toWellFormed());
+    }
+    var clean = "";
+    for (var i = 0; i < query.length; i += 1) {
+      var unit = query.charCodeAt(i);
+      var next = query.charCodeAt(i + 1);
+      if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        clean += query.charAt(i) + query.charAt(i + 1);
+        i += 1;
+      } else if (unit >= 0xd800 && unit <= 0xdfff) {
+        clean += String.fromCharCode(0xfffd);
+      } else {
+        clean += query.charAt(i);
       }
     }
     return encodeURIComponent(clean);
@@ -109,9 +107,10 @@
   /* ---- rendering ------------------------------------------------------- */
 
   function setActive(index, reveal) {
-    if (activeIndex >= 0 && options[activeIndex]) {
-      options[activeIndex].classList.remove("is-active");
-      options[activeIndex].setAttribute("aria-selected", "false");
+    var previous = options[activeIndex];
+    if (previous) {
+      previous.classList.remove("is-active");
+      previous.setAttribute("aria-selected", "false");
     }
     activeIndex = index;
     var option = options[index];
@@ -326,11 +325,14 @@
     }
   }
 
-  function cancelPending() {
+  function cancelDebounce() {
     if (debounceTimer !== null) {
       window.clearTimeout(debounceTimer);
       debounceTimer = null;
     }
+  }
+
+  function cancelScan() {
     if (controller) {
       controller.abort();
       controller = null;
@@ -384,20 +386,13 @@
   function update(immediate) {
     var query = input.value;
     allLink.setAttribute("href", fullSearchHref(query));
-    if (debounceTimer !== null) {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = null;
-    }
+    cancelDebounce();
     // Whatever is highlighted belongs to the previous query: Enter now means
     // "search the full text" until the reader picks a fresh suggestion.
     setActive(-1);
 
     if (!isLongEnough(query)) {
-      if (controller) {
-        controller.abort();
-        controller = null;
-      }
-      setScanning(false);
+      cancelScan();
       renderRecent();
       return;
     }
@@ -446,7 +441,8 @@
   }
 
   dialog.addEventListener("close", function () {
-    cancelPending();
+    cancelDebounce();
+    cancelScan();
     var target = returnFocus;
     returnFocus = null;
     // Focus goes back where the reader was, the topbar field included:

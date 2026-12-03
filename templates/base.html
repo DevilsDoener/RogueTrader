@@ -154,10 +154,9 @@
         </div>
       </div>
     </dialog>
-    {% comment %}Deferred scripts run in document order: the shared helpers
-       (wiki-text.js: RTWikiText, wiki-recent.js: RTWikiRecent) must precede
-       auspex.js and every page's extra_scripts (wiki-highlight.js,
-       wiki-reader.js, wiki-library.js).{% endcomment %}
+    {% comment %}Deferred scripts run in document order. wiki-recent.js serves
+       Auspex, the chapter reader, and the library. wiki-text.js serves the
+       reader and the library, whose scripts are loaded in extra_scripts.{% endcomment %}
     <script defer src="{% static 'js/nav-chapters.js' %}"></script>
     <script defer src="{% static 'js/wiki-text.js' %}"></script>
     <script defer src="{% static 'js/wiki-recent.js' %}"></script>
