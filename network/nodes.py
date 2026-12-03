@@ -14,12 +14,15 @@ from django.db.models import QuerySet
 from sheets.models import CharacterSheet
 from sheets.textsafety import display_text
 
-from .models import NetworkFigure
+from .models import NetworkFigure, NetworkLink
 
 CHARACTER_PREFIX = "c"
 FIGURE_PREFIX = "f"
 NO_CONNECTION = ""
 NO_CONNECTION_LABEL = "keine"
+
+#: Sheet columns the network never loads: they stay private to the sheet's owner.
+_PRIVATE_SHEET_COLUMNS = ("values", "field_versions")
 
 
 def character_key(character: CharacterSheet) -> str:
@@ -53,17 +56,29 @@ def main_characters() -> QuerySet[CharacterSheet]:
     )
 
 
-def node_choices(*, include_none: bool, exclude_key: str | None = None) -> list:
+def links_with_ends() -> QuerySet[NetworkLink]:
+    """Connections with both ends joined in, for labels and the graph.
+
+    Like :func:`main_characters`, a linked character sheet is loaded without
+    its private columns.
+    """
+    return NetworkLink.objects.select_related(
+        "source_figure", "target_figure", "source_character__owner", "target_character__owner"
+    ).defer(
+        *(
+            f"{end}_character__{column}"
+            for end in ("source", "target")
+            for column in _PRIVATE_SHEET_COLUMNS
+        )
+    )
+
+
+def node_choices(*, include_none: bool) -> list:
     """Choices for a "Verbindung zu" dropdown: main characters, then figures."""
-    mains = [
-        (character_key(c), character_label(c))
-        for c in main_characters()
-        if character_key(c) != exclude_key
-    ]
+    mains = [(character_key(c), character_label(c)) for c in main_characters()]
     figures = [
         (figure_key(f), f.name)
         for f in NetworkFigure.objects.only("id", "name").order_by("name", "id")
-        if figure_key(f) != exclude_key
     ]
     choices: list = [(NO_CONNECTION, NO_CONNECTION_LABEL)] if include_none else []
     if mains:
@@ -79,18 +94,6 @@ class NodeRef:
 
     character: CharacterSheet | None = None
     figure: NetworkFigure | None = None
-
-    @property
-    def key(self) -> str:
-        if self.character is not None:
-            return character_key(self.character)
-        return figure_key(self.figure)
-
-    @property
-    def label(self) -> str:
-        if self.character is not None:
-            return character_label(self.character)
-        return self.figure.name
 
 
 def resolve(key: str) -> NodeRef | None:

@@ -18,7 +18,7 @@ from . import services
 from .forms import FigureCreateForm, FigureForm, LinkForm
 from .graph import graph_data
 from .models import NetworkChange, NetworkFigure, NetworkLink
-from .nodes import figure_key, main_characters, resolve
+from .nodes import figure_key, links_with_ends, main_characters, resolve
 from .services import node_label
 
 HISTORY_PAGE_SIZE = 50
@@ -110,10 +110,8 @@ class FigureDetailView(LoginRequiredMixin, View):
 
 def _connections(figure: NetworkFigure) -> list[dict]:
     """Both directions, each read from this figure's point of view."""
-    links = NetworkLink.objects.filter(
+    links = links_with_ends().filter(
         Q(source_figure=figure) | Q(target_figure=figure)
-    ).select_related(
-        "source_figure", "target_figure", "source_character__owner", "target_character__owner"
     ).order_by("created_at", "id")
     rows = []
     for link in links:
@@ -208,15 +206,7 @@ class LinkDeleteView(LoginRequiredMixin, View):
     """``POST /network/links/<uuid>/delete/`` -- back to the figure it was opened from."""
 
     def post(self, request, pk):
-        link = get_object_or_404(
-            NetworkLink.objects.select_related(
-                "source_figure",
-                "target_figure",
-                "source_character__owner",
-                "target_character__owner",
-            ),
-            pk=pk,
-        )
+        link = get_object_or_404(links_with_ends(), pk=pk)
         back_to = request.POST.get("figure", "")
         services.delete_link(actor=request.user, link=link)
         figure = NetworkFigure.objects.filter(pk=back_to).first() if _is_uuid(back_to) else None

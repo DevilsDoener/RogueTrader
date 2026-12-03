@@ -4,7 +4,7 @@ Main characters are not stored here. They are each player's favourite
 :class:`~sheets.models.CharacterSheet` (``is_favorite``), so a connection end
 points either at a :class:`NetworkFigure` or at a character sheet -- exactly
 one of the two, enforced by check constraints. Everything here is shared:
-every signed-in user sees and edits it (see ``network/permissions.py``).
+every signed-in user sees and edits it (see ``network/views.py``).
 """
 from __future__ import annotations
 

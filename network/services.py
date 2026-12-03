@@ -7,9 +7,10 @@ functions so the change log can't be skipped. Every signed-in user may write
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
 
 from .models import NetworkChange, NetworkFigure, NetworkLink
-from .nodes import NodeRef, character_label
+from .nodes import NodeRef, character_label, links_with_ends
 
 #: Figure fields in log order, with their German labels.
 FIGURE_FIELDS = (
@@ -107,12 +108,7 @@ def update_figure(*, actor, figure: NetworkFigure, data: dict) -> NetworkFigure:
 @transaction.atomic
 def delete_figure(*, actor, figure: NetworkFigure) -> None:
     """Delete a figure; its connections go with it and are logged too."""
-    links = NetworkLink.objects.filter(source_figure=figure) | NetworkLink.objects.filter(
-        target_figure=figure
-    )
-    for link in links.select_related(
-        "source_figure", "target_figure", "source_character__owner", "target_character__owner"
-    ):
+    for link in links_with_ends().filter(Q(source_figure=figure) | Q(target_figure=figure)):
         _log(actor, NetworkChange.Action.DELETED, NetworkChange.Subject.LINK, link_label(link))
     _log(
         actor,

@@ -11,8 +11,14 @@ from django.urls import reverse
 
 from sheets.models import CharacterSheet
 
-from .models import NetworkFigure, NetworkLink
-from .nodes import character_key, character_name, figure_key, main_characters
+from .models import NetworkFigure
+from .nodes import (
+    character_key,
+    character_name,
+    figure_key,
+    links_with_ends,
+    main_characters,
+)
 
 
 def _character_node(character: CharacterSheet, user) -> dict:
@@ -26,12 +32,12 @@ def _character_node(character: CharacterSheet, user) -> dict:
     }
 
 
+def _end_key(figure: NetworkFigure | None, character: CharacterSheet | None) -> str:
+    return figure_key(figure) if figure is not None else character_key(character)
+
+
 def graph_data(user) -> dict:
-    links = list(
-        NetworkLink.objects.select_related(
-            "source_figure", "target_figure", "source_character__owner", "target_character__owner"
-        ).order_by("created_at", "id")
-    )
+    links = list(links_with_ends().order_by("created_at", "id"))
     characters = {c.pk: c for c in main_characters()}
     for link in links:
         for character in (link.source_character, link.target_character):
@@ -54,12 +60,8 @@ def graph_data(user) -> dict:
     edges = [
         {
             "id": str(link.pk),
-            "from": figure_key(link.source_figure)
-            if link.source_figure
-            else character_key(link.source_character),
-            "to": figure_key(link.target_figure)
-            if link.target_figure
-            else character_key(link.target_character),
+            "from": _end_key(link.source_figure, link.source_character),
+            "to": _end_key(link.target_figure, link.target_character),
             "label": link.relation,
         }
         for link in links

@@ -7,11 +7,16 @@ character's name and player.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from network.models import NetworkChange, NetworkFigure, NetworkLink
 from network.nodes import character_key, figure_key
+from network.views import _connections
 from tests.html import attr, has_attr, select, select_one, text, texts
 
 
@@ -394,3 +399,128 @@ def test_history_lists_changes_newest_first(client, owner):
     html = client.get("/network/history/").content.decode()
     assert html.index("Zweite") < html.index("Erste")
     assert "Figur angelegt" in html
+
+
+# -- query hygiene -----------------------------------------------------------
+
+#: A selected private sheet column, on any (possibly aliased) sheet join.
+_PRIVATE_SHEET_COLUMN = re.compile(r'\."(values|field_versions)"')
+
+
+def _private_sheet_queries(queries) -> list[str]:
+    return [query["sql"] for query in queries if _PRIVATE_SHEET_COLUMN.search(query["sql"])]
+
+
+@pytest.fixture
+def links_on_both_kinds(character_factory, owner, main_character, figure):
+    """A character -> character link and a figure -> character link."""
+    mine = character_factory(
+        owner=owner, display_name="Ich", is_favorite=True, values={"c1_rank": "geheim"}
+    )
+    NetworkLink.objects.create(
+        source_character=mine, target_character=main_character, relation="kennt"
+    )
+    return NetworkLink.objects.create(
+        source_figure=figure, target_character=main_character, relation="dient"
+    )
+
+
+@pytest.mark.django_db
+def test_graph_json_never_loads_sheet_values(client, owner, links_on_both_kinds):
+    client.force_login(owner)
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get("/network/graph.json")
+    assert response.status_code == 200
+    assert len(response.json()["edges"]) == 2
+    assert _private_sheet_queries(queries.captured_queries) == []
+
+
+@pytest.mark.django_db
+def test_figure_connections_never_load_sheet_values(owner, figure, links_on_both_kinds):
+    with CaptureQueriesContext(connection) as queries:
+        rows = _connections(figure)
+    assert [row["other_label"] for row in rows] == ["Lucian (other)"]
+    assert _private_sheet_queries(queries.captured_queries) == []
+
+
+@pytest.mark.django_db
+def test_deleting_never_loads_sheet_values(client, owner, figure, links_on_both_kinds):
+    client.force_login(owner)
+    other_link = NetworkLink.objects.exclude(pk=links_on_both_kinds.pk).get()
+    with CaptureQueriesContext(connection) as queries:
+        client.post(f"/network/links/{other_link.pk}/delete/")
+        client.post(f"/network/figures/{figure.pk}/delete/")
+    assert not NetworkLink.objects.exists()
+    assert list(NetworkChange.objects.order_by("id").values_list("label", flat=True)) == [
+        "Ich (owner) → kennt → Lucian (other)",
+        "Elias Voss → dient → Lucian (other)",
+        "Elias Voss",
+    ]
+    assert _private_sheet_queries(queries.captured_queries) == []
+
+
+@pytest.mark.django_db
+def test_graph_json_query_count_does_not_grow_with_the_network(
+    client, owner, character_factory, links_on_both_kinds
+):
+    client.force_login(owner)
+    with CaptureQueriesContext(connection) as small:
+        client.get("/network/graph.json")
+
+    for number in range(5):
+        extra = NetworkFigure.objects.create(name=f"Figur {number}")
+        sheet = character_factory(display_name=f"Bogen {number}")
+        NetworkLink.objects.create(source_figure=extra, target_character=sheet, relation="kennt")
+        NetworkLink.objects.create(source_character=sheet, target_figure=extra, relation="dient")
+    with CaptureQueriesContext(connection) as large:
+        data = client.get("/network/graph.json").json()
+
+    assert len(data["edges"]) == 12
+    assert len(large.captured_queries) == len(small.captured_queries)
+
+
+# -- write protection --------------------------------------------------------
+
+
+def _write_requests(link: NetworkLink) -> list[tuple[str, dict]]:
+    figure, character = link.source_figure, link.target_character
+    return [
+        ("/network/figures/new/", {"name": "Kara"}),
+        (f"/network/figures/{figure.pk}/edit/", {"name": "Umbenannt"}),
+        (f"/network/figures/{figure.pk}/delete/", {}),
+        (
+            "/network/links/new/",
+            {"source": figure_key(figure), "relation": "kennt", "target": character_key(character)},
+        ),
+        (f"/network/links/{link.pk}/delete/", {"figure": str(figure.pk)}),
+    ]
+
+
+def _assert_nothing_written(figure: NetworkFigure, link: NetworkLink) -> None:
+    assert list(NetworkFigure.objects.values_list("name", flat=True)) == ["Elias Voss"]
+    assert list(NetworkLink.objects.values_list("pk", flat=True)) == [link.pk]
+    assert not NetworkChange.objects.exists()
+
+
+@pytest.mark.django_db
+def test_every_write_needs_a_csrf_token(owner, figure, main_character):
+    link = NetworkLink.objects.create(
+        source_figure=figure, target_character=main_character, relation="dient"
+    )
+    csrf_client = Client(enforce_csrf_checks=True)
+    csrf_client.force_login(owner)
+    for url, data in _write_requests(link):
+        assert csrf_client.post(url, data).status_code == 403, url
+    _assert_nothing_written(figure, link)
+
+
+@pytest.mark.django_db
+def test_every_write_requires_login(client, figure, main_character):
+    link = NetworkLink.objects.create(
+        source_figure=figure, target_character=main_character, relation="dient"
+    )
+    for url, data in _write_requests(link):
+        response = client.post(url, data)
+        assert response.status_code == 302, url
+        assert "/account/login/" in response.url
+    _assert_nothing_written(figure, link)
