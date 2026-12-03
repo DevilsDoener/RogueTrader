@@ -444,6 +444,17 @@ def test_figure_connections_never_load_sheet_values(owner, figure, links_on_both
 
 
 @pytest.mark.django_db
+def test_figure_page_never_loads_sheet_values(client, owner, figure, links_on_both_kinds):
+    """The whole page, template included, not just the connections helper."""
+    client.force_login(owner)
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(f"/network/figures/{figure.pk}/")
+    assert response.status_code == 200
+    assert "Lucian (other)" in response.content.decode()
+    assert _private_sheet_queries(queries.captured_queries) == []
+
+
+@pytest.mark.django_db
 def test_deleting_never_loads_sheet_values(client, owner, figure, links_on_both_kinds):
     client.force_login(owner)
     other_link = NetworkLink.objects.exclude(pk=links_on_both_kinds.pk).get()
