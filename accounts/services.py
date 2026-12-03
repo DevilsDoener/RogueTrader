@@ -1,9 +1,11 @@
 import logging
+import secrets
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.http import Http404
+from django.views.decorators.debug import sensitive_variables
 
 from . import usernames
 
@@ -36,10 +38,28 @@ def log_denied(actor, action: str, target=None) -> None:
     )
 
 
-def _require_portal_admin(actor) -> None:
-    if not actor.is_authenticated or not actor.is_portal_admin:
+def _require_portal_admin(actor):
+    # Every caller has already entered an IMMEDIATE SQLite transaction.
+    # Check the actor first, then load the target under the same write lock.
+    fresh = (
+        get_user_model().objects.filter(pk=actor.pk, is_active=True, is_portal_admin=True).first()
+        if actor.is_authenticated
+        else None
+    )
+    if fresh is None:
         log_denied(actor, "not-a-portal-admin")
         raise PermissionDenied("Portal administrator permission is required.")
+    return fresh
+
+
+def _load_target(actor, user):
+    user_model = get_user_model()
+    try:
+        fresh = user_model.objects.get(pk=user.pk)
+    except user_model.DoesNotExist as error:
+        raise Http404 from error
+    _require_manageable_user(actor, fresh)
+    return fresh
 
 
 def _require_manageable_user(actor, user) -> None:
@@ -112,10 +132,9 @@ def _log_role_change(actor, user) -> None:
 
 
 @transaction.atomic
-def create_managed_user(
-    *, actor, username: str, temporary_password: str, portal_admin: bool = False
-):
-    _require_portal_admin(actor)
+@sensitive_variables("temporary_password")
+def create_managed_user(*, actor, username: str, portal_admin: bool = False):
+    actor = _require_portal_admin(actor)
     user_model = get_user_model()
     user = user_model(
         username=usernames.clean_username(username),
@@ -125,23 +144,32 @@ def create_managed_user(
         is_portal_admin=portal_admin,
         must_change_password=True,
     )
-    validate_password(temporary_password, user)
+    temporary_password = secrets.token_urlsafe(24)
     user.set_password(temporary_password)
     user.save()
     _log_managed_account_event("managed_account_created", actor=actor, target=user)
     if portal_admin:
         _log_role_change(actor, user)
-    return user
+    return user, temporary_password
+
+
+def _set_active_fields(user, active: bool) -> list[str]:
+    fields = ["is_active"]
+    if not active:
+        user.session_generation += 1
+        fields.append("session_generation")
+    user.is_active = active
+    return fields
 
 
 @transaction.atomic
 def set_user_active(*, actor, user, active: bool):
-    _require_portal_admin(actor)
-    _require_manageable_user(actor, user)
+    actor = _require_portal_admin(actor)
+    user = _load_target(actor, user)
     _require_not_self_deactivation(actor, user, active)
     _require_another_active_portal_admin(actor, user, active)
-    user.is_active = active
-    user.save(update_fields=["is_active"])
+    fields = _set_active_fields(user, active)
+    user.save(update_fields=fields)
     _log_managed_account_event(
         "managed_account_reactivated" if active else "managed_account_deactivated",
         actor=actor,
@@ -159,8 +187,8 @@ def update_managed_user(
     ``portal_admin=None`` leaves the role as it is. A role change is logged as
     its own ``managed_account_role_changed`` event.
     """
-    _require_portal_admin(actor)
-    _require_manageable_user(actor, user)
+    actor = _require_portal_admin(actor)
+    user = _load_target(actor, user)
     _require_not_self_deactivation(actor, user, active)
     _require_another_active_portal_admin(actor, user, active)
     role_changes = portal_admin is not None and portal_admin != user.is_portal_admin
@@ -168,8 +196,7 @@ def update_managed_user(
         _require_role_change_allowed(actor, user, portal_admin)
     old_username = user.get_username()
     user.username = usernames.clean_username(username, existing=user)
-    user.is_active = active
-    fields = ["username", "is_active"]
+    fields = ["username", *_set_active_fields(user, active)]
     if role_changes:
         user.is_portal_admin = portal_admin
         fields.append("is_portal_admin")
@@ -186,9 +213,11 @@ def update_managed_user(
 
 
 @transaction.atomic
-def reset_temporary_password(*, actor, user, temporary_password: str):
-    _require_portal_admin(actor)
-    _require_manageable_user(actor, user)
+@sensitive_variables("temporary_password")
+def reset_temporary_password(*, actor, user):
+    actor = _require_portal_admin(actor)
+    previous_password = user.password
+    user = _load_target(actor, user)
     if user.pk == actor.pk:
         _refuse(
             actor,
@@ -197,12 +226,20 @@ def reset_temporary_password(*, actor, user, temporary_password: str):
             "Dein eigenes Passwort kannst du hier nicht zurücksetzen. "
             "Bitte einen anderen Portal-Administrator darum.",
         )
-    validate_password(temporary_password, user)
+    if user.password != previous_password:
+        _refuse(
+            actor,
+            user,
+            "password-changed",
+            "Das Passwort wurde zwischenzeitlich geändert. Versuche es erneut.",
+        )
+    temporary_password = secrets.token_urlsafe(24)
     user.set_password(temporary_password)
     user.must_change_password = True
-    user.save(update_fields=["password", "must_change_password"])
+    user.session_generation += 1
+    user.save(update_fields=["password", "must_change_password", "session_generation"])
     _log_managed_account_event("managed_account_password_reset", actor=actor, target=user)
-    return user
+    return user, temporary_password
 
 
 def deletion_summary(user) -> dict:
@@ -229,8 +266,8 @@ def delete_managed_user(*, actor, user) -> None:
     Never one's own account, never the last active portal admin, never a
     Django staff/superuser account.
     """
-    _require_portal_admin(actor)
-    _require_manageable_user(actor, user)
+    actor = _require_portal_admin(actor)
+    user = _load_target(actor, user)
     if user.pk == actor.pk:
         _refuse(actor, user, "delete-self", "Du kannst dein eigenes Konto nicht löschen.")
     if user.is_portal_admin and not _has_other_active_portal_admin(user):

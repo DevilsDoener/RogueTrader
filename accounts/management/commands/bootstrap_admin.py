@@ -34,7 +34,10 @@ class Command(BaseCommand):
             is_superuser=False,
             must_change_password=False,
         )
-        validate_password(password, user)
+        try:
+            validate_password(password, user)
+        except ValidationError as error:
+            raise CommandError("\n".join(error.messages)) from error
         user.set_password(password)
         user.save()
         audit_logger.info("bootstrap_admin_created username=%r", username)

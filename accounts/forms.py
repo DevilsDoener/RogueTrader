@@ -1,9 +1,8 @@
 from django import forms
 from django.contrib.auth.forms import PasswordChangeForm
-from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.hashers import check_password
 
 from . import usernames
-from .models import User
 
 LOGIN_USERNAME_MAX_LENGTH = usernames.USERNAME_MAX_LENGTH
 LOGIN_PASSWORD_MAX_LENGTH = 4096
@@ -57,17 +56,18 @@ class RequiredPasswordChangeForm(PasswordChangeForm):
         )
 
     def clean_old_password(self):
-        if self.locked:
+        password = self.cleaned_data["old_password"]
+        if self.locked or not check_password(password, self.user.password):
             raise forms.ValidationError(
                 self.error_messages["password_incorrect"], code="password_incorrect"
             )
-        return super().clean_old_password()
+        return password
 
     def clean_new_password1(self):
         password = self.cleaned_data["new_password1"]
         if self.locked:
             return password
-        if self.user.check_password(password):
+        if check_password(password, self.user.password):
             raise forms.ValidationError(
                 "Das neue Passwort muss sich vom aktuellen Passwort unterscheiden."
             )
@@ -99,20 +99,11 @@ class ManagedUserCreateForm(_UsernameFormMixin, forms.Form):
         # Over-long names get the validator's German message, not Django's.
         widget=forms.TextInput(attrs={"maxlength": usernames.USERNAME_MAX_LENGTH}),
     )
-    temporary_password = forms.CharField(
-        label="Temporäres Passwort", strip=False, widget=forms.PasswordInput
-    )
     is_portal_admin = forms.BooleanField(
         label="Admin",
         required=False,
         help_text=ADMIN_HELP_TEXT,
     )
-
-    def clean_temporary_password(self):
-        password = self.cleaned_data["temporary_password"]
-        candidate = User(username=self.cleaned_data.get("username", ""))
-        validate_password(password, candidate)
-        return password
 
 
 class ManagedUserForm(_UsernameFormMixin, forms.Form):
@@ -143,18 +134,3 @@ class ManagedUserForm(_UsernameFormMixin, forms.Form):
         )
         super().__init__(*args, **kwargs)
         self.existing_user = instance
-
-
-class TemporaryPasswordForm(forms.Form):
-    temporary_password = forms.CharField(
-        label="Temporäres Passwort", strip=False, widget=forms.PasswordInput
-    )
-
-    def __init__(self, *args, user, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.user = user
-
-    def clean_temporary_password(self):
-        password = self.cleaned_data["temporary_password"]
-        validate_password(password, self.user)
-        return password

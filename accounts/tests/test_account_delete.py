@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
-from accounts.services import AccountRuleViolation, delete_managed_user
+from accounts.services import delete_managed_user
 from sheets.models import CharacterSheet, SheetChange
 from tests.html import has_link
 
@@ -93,13 +93,11 @@ def test_another_portal_admin_can_be_deleted_while_one_stays_active(
 
 @pytest.mark.django_db
 def test_the_last_active_portal_admin_cannot_be_deleted(portal_admin, user_factory):
-    # Defensive rule: through the views the acting admin is always an active
-    # admin themself, so this only bites when the service is called directly.
     last = user_factory(username="letzter", is_portal_admin=True)
     portal_admin.is_active = False
     portal_admin.save()
 
-    with pytest.raises(AccountRuleViolation):
+    with pytest.raises(PermissionDenied):
         delete_managed_user(actor=portal_admin, user=last)
 
     assert get_user_model().objects.filter(pk=last.pk).exists()

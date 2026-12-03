@@ -7,9 +7,9 @@
   <div class="form-card">
     <form method="post">
       {% csrf_token %}
-      {{ form.non_field_errors }}
+      {% block form_intro %}{% endblock %}
       {{ form.as_p }}
-      <button type="submit" class="button-primary">Speichern</button>
+      <button type="submit" class="button-primary">{% block submit_label %}Speichern{% endblock %}</button>
     </form>
   </div>
   <p><a href="{% url 'accounts:admin_user_list' %}">&larr; Zur&uuml;ck zu Portal-Konten</a></p>

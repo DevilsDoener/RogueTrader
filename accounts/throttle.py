@@ -27,8 +27,9 @@ The source address is ``REMOTE_ADDR`` unless that peer is one of
 clients* when it came from that trusted header or the direct peer is a public
 address. Behind Docker Desktop (or any proxy that is not listed) every request
 arrives from one private gateway address; counting that address would let a
-handful of failed logins lock everybody out, so the per-address counter is
-skipped. IPv6 clients are keyed by their /64 (the smallest normal allocation),
+handful of failed logins lock everybody out, so the usual per-address failure
+counter is skipped. A separate shared budget limits password checks in this
+fallback mode. IPv6 clients are keyed by their /64 (the smallest normal allocation),
 so rotating inside one network does not mint new buckets.
 """
 import hashlib
@@ -46,6 +47,7 @@ from django.db.models import F, Q
 from .models import LoginThrottle
 
 THROTTLE_WINDOW = timedelta(minutes=15)
+FALLBACK_WINDOW = timedelta(minutes=1)
 LOGIN_PAIR_LIMIT = 5
 LOGIN_USER_LIMIT = 20
 LOGIN_SOURCE_LIMIT = 20
@@ -233,6 +235,27 @@ def login_counters(
     )
 
 
+def fallback_key() -> str:
+    return _digest("login-fallback")
+
+
+@transaction.atomic
+def reserve_fallback_attempt(now) -> bool:
+    """Reserve one password check from the shared fallback budget."""
+    limit = getattr(settings, "LOGIN_FALLBACK_ATTEMPTS_PER_MINUTE", 60)
+    row, _ = LoginThrottle.objects.get_or_create(
+        key_hash=fallback_key(), defaults={"window_started_at": now}
+    )
+    if row.window_started_at <= now - FALLBACK_WINDOW:
+        row.window_started_at = now
+        row.failure_count = 0
+    if row.failure_count >= limit:
+        return False
+    row.failure_count += 1
+    row.save(update_fields=["window_started_at", "failure_count"])
+    return True
+
+
 def password_change_counter(user) -> Counter:
     return Counter(_digest("password-change", str(user.pk)), PASSWORD_CHANGE_LIMIT)
 
@@ -256,16 +279,16 @@ def is_blocked(counters, now) -> bool:
     return bool(blocking_keys(counters, now))
 
 
-def _purge_expired(now) -> None:
+def expired_counters(now, *, min_age=THROTTLE_WINDOW):
     """Delete rows whose window has run out and that are not blocking anyone.
 
     Such a row would be restarted from scratch on its next failure anyway, so
     removing it changes no lockout decision; it only stops rows for one-off
     usernames and addresses from piling up.
     """
-    LoginThrottle.objects.filter(window_started_at__lte=now - THROTTLE_WINDOW).filter(
+    return LoginThrottle.objects.filter(window_started_at__lte=now - min_age).filter(
         Q(blocked_until__isnull=True) | Q(blocked_until__lte=now)
-    ).delete()
+    )
 
 
 def _count_failure(counter: Counter, now) -> None:
@@ -289,7 +312,7 @@ def _count_failure(counter: Counter, now) -> None:
 def record_failure(counters, now) -> None:
     """Add one failure to every counter of ``counters`` (a :class:`LoginCounters`
     counts its ``counting`` set; any iterable of :class:`Counter` counts all)."""
-    _purge_expired(now)
+    expired_counters(now).delete()
     counted = counters.counting if isinstance(counters, LoginCounters) else counters
     for counter in counted:
         _count_failure(counter, now)

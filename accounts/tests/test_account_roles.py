@@ -8,12 +8,11 @@ import logging
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
-from accounts.services import AccountRuleViolation, create_managed_user, update_managed_user
+from accounts.services import create_managed_user, update_managed_user
 from tests.html import has_attr, select_one
-
-TEMP = "Temp-Password-42!"
 
 
 def _edit(client, user, *, username=None, active=True, admin=False):
@@ -31,7 +30,7 @@ def test_create_form_can_make_an_admin(client, portal_admin):
 
     client.post(
         reverse("accounts:admin_user_create"),
-        {"username": "zweiter", "temporary_password": TEMP, "is_portal_admin": "on"},
+        {"username": "zweiter", "is_portal_admin": "on"},
     )
 
     assert get_user_model().objects.get(username="zweiter").is_portal_admin is True
@@ -42,7 +41,7 @@ def test_new_accounts_are_players_by_default(client, portal_admin):
     client.force_login(portal_admin)
 
     client.post(
-        reverse("accounts:admin_user_create"), {"username": "spieler", "temporary_password": TEMP}
+        reverse("accounts:admin_user_create"), {"username": "spieler"}
     )
 
     assert get_user_model().objects.get(username="spieler").is_portal_admin is False
@@ -88,13 +87,11 @@ def test_nobody_can_revoke_their_own_role(client, portal_admin, user_factory):
 
 @pytest.mark.django_db
 def test_the_last_active_admin_keeps_the_role(portal_admin, user_factory):
-    # Defensive rule: through the views the acting admin is always active, so
-    # this only bites when the service is called directly.
     last = user_factory(username="letzter", is_portal_admin=True)
     portal_admin.is_active = False
     portal_admin.save()
 
-    with pytest.raises(AccountRuleViolation):
+    with pytest.raises(PermissionDenied):
         update_managed_user(
             actor=portal_admin, user=last, username="letzter", active=True, portal_admin=False
         )
@@ -131,7 +128,7 @@ def test_role_changes_are_audited(portal_admin, user_factory, caplog):
             actor=portal_admin, user=player, username="spieler", active=True, portal_admin=True
         )
         create_managed_user(
-            actor=portal_admin, username="neu", temporary_password=TEMP, portal_admin=True
+            actor=portal_admin, username="neu", portal_admin=True
         )
 
     messages = [r.getMessage() for r in caplog.records if r.name == "accounts.audit"]

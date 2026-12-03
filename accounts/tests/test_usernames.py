@@ -135,7 +135,7 @@ def test_services_apply_the_same_rule(portal_admin, user_factory):
     crew = user_factory(username="crew")
 
     with pytest.raises(ValidationError):
-        create_managed_user(actor=portal_admin, username="Crew", temporary_password=TEMP)
+        create_managed_user(actor=portal_admin, username="Crew")
     with pytest.raises(ValidationError):
         update_managed_user(actor=portal_admin, user=crew, username="cr​ew", active=True)
     assert not User.objects.filter(username__iexact="cr​ew").exists()

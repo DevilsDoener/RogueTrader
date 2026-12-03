@@ -1,11 +1,17 @@
+from django import forms
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import password_changed
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.cache import add_never_cache_headers
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView
 
@@ -17,9 +23,8 @@ from .forms import (
     ManagedUserCreateForm,
     ManagedUserForm,
     RequiredPasswordChangeForm,
-    TemporaryPasswordForm,
 )
-from .models import manageable_users
+from .models import User, manageable_users
 from .services import (
     AccountRuleViolation,
     audit_logger,
@@ -56,7 +61,9 @@ def _safe_next(request) -> str:
     return "dashboard"
 
 
-def _log_blocked_once(keys, *, username: str, source_ip: str) -> None:
+def _log_blocked_once(
+    keys, *, username: str, source_ip: str, window=throttle.THROTTLE_WINDOW
+) -> None:
     """Log a blocked attempt, but only the first one per blocking counter and window.
 
     Otherwise one client hammering a blocked login could fill the rotating audit
@@ -64,7 +71,7 @@ def _log_blocked_once(keys, *, username: str, source_ip: str) -> None:
     so a restart or another worker may log once more -- that is fine.
     """
     fresh = [
-        cache.add(f"login-blocked-logged:{key}", 1, int(throttle.THROTTLE_WINDOW.total_seconds()))
+        cache.add(f"login-blocked-logged:{key}", 1, int(window.total_seconds()))
         for key in keys
     ]
     if any(fresh):
@@ -98,6 +105,13 @@ def _authenticate_throttled(request, form):
 
     user = None
     if not form.credentials_too_long:
+        if not source.distinguishes and not throttle.reserve_fallback_attempt(now):
+            _log_blocked_once(
+                [throttle.fallback_key()], username=username, source_ip=source.address,
+                window=throttle.FALLBACK_WINDOW,
+            )
+            form.add_error(None, GENERIC_LOGIN_ERROR)
+            return None
         user = authenticate(request, username=username, password=form.cleaned_data["password"])
     if user is None:
         throttle.record_failure(counters, now)
@@ -147,13 +161,22 @@ def change_required(request):
     locked = request.method == "POST" and throttle.is_blocked([counter], now)
     form = RequiredPasswordChangeForm(request.user, request.POST or None, locked=locked)
     if request.method == "POST":
+        original_password = request.user.password
         if form.is_valid():
-            # Write only the columns this view owns. A full save of the user
-            # loaded at the start of the request would put back a role,
-            # active flag or reset that another admin committed meanwhile.
             user = form.save(commit=False)
-            user.must_change_password = False
-            user.save(update_fields=["password", "must_change_password"])
+            with transaction.atomic():
+                changed = User.objects.filter(
+                    pk=user.pk,
+                    is_active=True,
+                    password=original_password,
+                    session_generation=user.session_generation,
+                ).update(password=user.password, must_change_password=False)
+                if changed:
+                    user.must_change_password = False
+                    password_changed(form.cleaned_data["new_password1"], user)
+            if not changed:
+                logout(request)
+                return redirect("accounts:login")
             update_session_auth_hash(request, user)
             throttle.reset(counter)
             _log_login_event(
@@ -171,10 +194,15 @@ def _manageable_user_or_404(pk):
     return get_object_or_404(manageable_users(), pk=pk)
 
 
-def _keep_own_session(request, user) -> None:
-    """Keep an admin logged in after changing their own account."""
-    if user.pk == request.user.pk:
-        update_session_auth_hash(request, user)
+@sensitive_variables("password")
+def _temporary_password_result(request, user, password):
+    response = render(
+        request,
+        "accounts/temporary_password_result.html",
+        {"managed_user": user, "temporary_password": password},
+    )
+    add_never_cache_headers(response)
+    return response
 
 
 class PortalAdminUserListView(PortalAdminRequiredMixin, ListView):
@@ -186,15 +214,14 @@ class PortalAdminUserListView(PortalAdminRequiredMixin, ListView):
 
 
 class _ManagedUserFormView(PortalAdminRequiredMixin, View):
-    """GET shows the form; a valid POST runs ``save()`` and returns to the
-    account list, an invalid one shows the form again with its errors."""
+    """A valid POST saves the change; an invalid one shows form errors."""
 
     template_name = "accounts/user_form.html"
 
     def get_form(self, data=None):
         raise NotImplementedError
 
-    def save(self, form) -> None:
+    def save(self, form):
         raise NotImplementedError
 
     def get(self, request, **kwargs):
@@ -204,11 +231,11 @@ class _ManagedUserFormView(PortalAdminRequiredMixin, View):
         form = self.get_form(request.POST)
         if form.is_valid():
             try:
-                self.save(form)
+                return self.save(form)
             except AccountRuleViolation as violation:
                 form.add_error(None, str(violation))
-            else:
-                return redirect("accounts:admin_user_list")
+            except ValidationError as error:
+                form.add_error("username", error)
         return render(request, self.template_name, {"form": form})
 
 
@@ -216,13 +243,14 @@ class PortalAdminUserCreateView(_ManagedUserFormView):
     def get_form(self, data=None):
         return ManagedUserCreateForm(data)
 
-    def save(self, form) -> None:
-        create_managed_user(
+    @sensitive_variables("password")
+    def save(self, form):
+        user, password = create_managed_user(
             actor=self.request.user,
             username=form.cleaned_data["username"],
-            temporary_password=form.cleaned_data["temporary_password"],
             portal_admin=form.cleaned_data["is_portal_admin"],
         )
+        return _temporary_password_result(self.request, user, password)
 
 
 class PortalAdminUserUpdateView(_ManagedUserFormView):
@@ -230,7 +258,7 @@ class PortalAdminUserUpdateView(_ManagedUserFormView):
         self.user = _manageable_user_or_404(self.kwargs["pk"])
         return ManagedUserForm(data, instance=self.user)
 
-    def save(self, form) -> None:
+    def save(self, form):
         update_managed_user(
             actor=self.request.user,
             user=self.user,
@@ -239,19 +267,20 @@ class PortalAdminUserUpdateView(_ManagedUserFormView):
             portal_admin=form.cleaned_data["is_portal_admin"],
         )
 
+        return redirect("accounts:admin_user_list")
+
 
 class PortalAdminPasswordResetView(_ManagedUserFormView):
+    template_name = "accounts/user_reset_password.html"
+
     def get_form(self, data=None):
         self.user = _manageable_user_or_404(self.kwargs["pk"])
-        return TemporaryPasswordForm(data, user=self.user)
+        return forms.Form(data)
 
-    def save(self, form) -> None:
-        reset_temporary_password(
-            actor=self.request.user,
-            user=self.user,
-            temporary_password=form.cleaned_data["temporary_password"],
-        )
-        _keep_own_session(self.request, self.user)
+    @sensitive_variables("password")
+    def save(self, form):
+        user, password = reset_temporary_password(actor=self.request.user, user=self.user)
+        return _temporary_password_result(self.request, user, password)
 
 
 class PortalAdminUserDeleteView(PortalAdminRequiredMixin, View):
@@ -290,6 +319,4 @@ class PortalAdminUserActionView(PortalAdminRequiredMixin, View):
             set_user_active(actor=request.user, user=user, active=self.active)
         except AccountRuleViolation as violation:
             messages.error(request, str(violation))
-        else:
-            _keep_own_session(request, user)
         return redirect("accounts:admin_user_list")

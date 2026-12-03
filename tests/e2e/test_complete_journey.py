@@ -64,8 +64,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # with -- Django's UserAttributeSimilarityValidator would otherwise reject
 # a password that overlaps too much with the username it belongs to.
 ADMIN_PASSWORD = "Voidship-Anchor-77!"
-USER_A_TEMP_PASSWORD = "Quarantine-Berth-01!"
-USER_B_TEMP_PASSWORD = "Quarantine-Berth-02!"
 USER_A_NEW_PASSWORD = "Starfall-Cinder-93!"
 USER_B_NEW_PASSWORD = "Starfall-Ember-64!"
 
@@ -84,23 +82,22 @@ def _force_password_change(page, *, old_password: str, new_password: str):
     page.fill('input[name="old_password"]', old_password)
     page.fill('input[name="new_password1"]', new_password)
     page.fill('input[name="new_password2"]', new_password)
-    page.click('button[type="submit"]')
+    page.click('.password-form button[type="submit"]')
     page.wait_for_url(re.compile(r"^(?!.*/account/change-required/)"))
 
 
-def _create_managed_user_via_admin_ui(page, live_server, *, username: str, temporary_password: str):
+def _create_managed_user_via_admin_ui(page, live_server, *, username: str) -> str:
     page.goto(f"{live_server.url}/portal-admin/accounts/create/")
     page.fill('input[name="username"]', username)
-    page.fill('input[name="temporary_password"]', temporary_password)
     # Scoped to the form card: a bare 'button[type="submit"]' would also
     # match base.html's always-present topbar search/logout buttons on any
     # authenticated page, and (being first in DOM order) that one wins.
     page.click('.form-card button[type="submit"]')
-    # No trailing "**": the create page's own URL
-    # (".../portal-admin/accounts/create/") must NOT satisfy this pattern,
-    # or wait_for_url would return immediately without waiting for the
-    # POST's redirect back to the list page to actually happen.
+    password = page.locator("#temporary-password").inner_text()
+    page.get_by_role("link", name="Zurück zu Portal-Konten").click()
     page.wait_for_url("**/portal-admin/accounts/")
+    assert password not in page.content()
+    return password
 
 
 def _create_character_via_ui(page, live_server, *, display_name: str) -> str:
@@ -171,11 +168,11 @@ def _run_journey(page, second_page, live_server, ship_sheet):
 
     # ---- Step 2: admin creates two managed users with temporary passwords.
     login_via_browser(page, live_server, username=admin_username, password=ADMIN_PASSWORD)
-    _create_managed_user_via_admin_ui(
-        page, live_server, username=user_a_username, temporary_password=USER_A_TEMP_PASSWORD
+    user_a_temp_password = _create_managed_user_via_admin_ui(
+        page, live_server, username=user_a_username
     )
-    _create_managed_user_via_admin_ui(
-        page, live_server, username=user_b_username, temporary_password=USER_B_TEMP_PASSWORD
+    user_b_temp_password = _create_managed_user_via_admin_ui(
+        page, live_server, username=user_b_username
     )
     listing = page.content()
     assert user_a_username in listing
@@ -184,17 +181,17 @@ def _run_journey(page, second_page, live_server, ship_sheet):
     _logout_via_post(page)
 
     # ---- Step 3: both users are forced through their first-login password change.
-    login_via_browser(page, live_server, username=user_a_username, password=USER_A_TEMP_PASSWORD)
+    login_via_browser(page, live_server, username=user_a_username, password=user_a_temp_password)
     _force_password_change(
-        page, old_password=USER_A_TEMP_PASSWORD, new_password=USER_A_NEW_PASSWORD
+        page, old_password=user_a_temp_password, new_password=USER_A_NEW_PASSWORD
     )
     assert "/dashboard/" in page.url
 
     login_via_browser(
-        second_page, live_server, username=user_b_username, password=USER_B_TEMP_PASSWORD
+        second_page, live_server, username=user_b_username, password=user_b_temp_password
     )
     _force_password_change(
-        second_page, old_password=USER_B_TEMP_PASSWORD, new_password=USER_B_NEW_PASSWORD
+        second_page, old_password=user_b_temp_password, new_password=USER_B_NEW_PASSWORD
     )
     assert "/dashboard/" in second_page.url
 

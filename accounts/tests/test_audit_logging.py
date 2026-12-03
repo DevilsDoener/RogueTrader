@@ -111,14 +111,10 @@ def test_throttle_blocked_login_emits_a_safe_audit_record(client, user_factory, 
 
 @pytest.mark.django_db
 def test_managed_account_actions_emit_safe_audit_records(portal_admin, caplog):
-    creation_password = "Creation-Secret-42!"
-    reset_password = "Reset-Secret-43!"
-
     with caplog.at_level(logging.INFO, logger="accounts.audit"):
-        managed_user = create_managed_user(
+        managed_user, creation_password = create_managed_user(
             actor=portal_admin,
             username="new-crew",
-            temporary_password=creation_password,
         )
         update_managed_user(
             actor=portal_admin,
@@ -128,10 +124,9 @@ def test_managed_account_actions_emit_safe_audit_records(portal_admin, caplog):
         )
         set_user_active(actor=portal_admin, user=managed_user, active=False)
         set_user_active(actor=portal_admin, user=managed_user, active=True)
-        reset_temporary_password(
+        _, reset_password = reset_temporary_password(
             actor=portal_admin,
             user=managed_user,
-            temporary_password=reset_password,
         )
 
     messages = _audit_messages(caplog)

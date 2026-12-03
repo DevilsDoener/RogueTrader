@@ -4,7 +4,6 @@ from django.urls import reverse
 
 from accounts.models import manageable_users
 from accounts.services import (
-    AccountRuleViolation,
     create_managed_user,
     reset_temporary_password,
     set_user_active,
@@ -65,10 +64,16 @@ def test_portal_admin_can_create_managed_user(client, portal_admin):
         {"username": "new-crew", "temporary_password": "Temp-Only-42!"},
     )
 
-    assert response.status_code == 302
+    assert response.status_code == 200
     created = portal_admin.__class__.objects.get(username="new-crew")
     assert created.must_change_password is True
-    assert created.check_password("Temp-Only-42!")
+    generated = response.context["temporary_password"]
+    assert created.check_password(generated)
+    assert not created.check_password("Temp-Only-42!")
+    assert response.content.decode().count(generated) == 1
+    assert "no-store" in response.headers["Cache-Control"]
+    result_url = reverse("accounts:admin_user_create")
+    assert generated not in client.get(result_url).content.decode()
     assert created.is_portal_admin is False
     assert created.is_staff is False
     assert created.is_superuser is False
@@ -87,7 +92,7 @@ def test_account_creation_ignores_superuser_from_request_data(client, portal_adm
         },
     )
 
-    assert response.status_code == 302
+    assert response.status_code == 200
     assert portal_admin.__class__.objects.get(username="ordinary-crew").is_superuser is False
 
 
@@ -100,15 +105,11 @@ def test_portal_admin_can_deactivate_reactivate_and_reset_account(portal_admin, 
     assert crew_member.is_active is False
 
     set_user_active(actor=portal_admin, user=crew_member, active=True)
-    reset_temporary_password(
-        actor=portal_admin,
-        user=crew_member,
-        temporary_password="Replacement-Password-42!",
-    )
+    _, generated = reset_temporary_password(actor=portal_admin, user=crew_member)
     crew_member.refresh_from_db()
     assert crew_member.is_active is True
     assert crew_member.must_change_password is True
-    assert crew_member.check_password("Replacement-Password-42!")
+    assert crew_member.check_password(generated)
 
 
 @pytest.mark.django_db
@@ -119,7 +120,6 @@ def test_non_admin_cannot_mutate_managed_accounts(user_factory):
         create_managed_user(
             actor=actor,
             username="new-crew",
-            temporary_password="Temp-Only-42!",
         )
 
 
@@ -133,7 +133,6 @@ def test_portal_admin_cannot_mutate_staff_or_superuser_accounts(portal_admin, us
         reset_temporary_password(
             actor=portal_admin,
             user=protected_user,
-            temporary_password="Replacement-Password-42!",
         )
     with pytest.raises(PermissionDenied):
         update_managed_user(
@@ -217,11 +216,14 @@ def test_portal_admin_can_complete_management_flows_over_http(client, portal_adm
     assert edit.status_code == 302
     assert deactivate.status_code == 302
     assert reactivate.status_code == 302
-    assert reset.status_code == 302
+    assert reset.status_code == 200
+    generated = reset.context["temporary_password"]
+    assert generated not in client.get(reverse("accounts:admin_user_list")).content.decode()
+    assert "no-store" in reset.headers["Cache-Control"]
     assert crew_member.username == "renamed-crew"
     assert crew_member.is_active is True
     assert crew_member.must_change_password is True
-    assert crew_member.check_password("Replacement-Password-42!")
+    assert crew_member.check_password(generated)
 
 
 @pytest.mark.django_db
@@ -330,11 +332,10 @@ def test_unticking_aktiv_in_the_own_edit_form_is_refused(client, portal_admin, u
 
 @pytest.mark.django_db
 def test_the_last_active_portal_admin_cannot_be_deactivated(user_factory, portal_admin):
-    # The actor's request raced with their own deactivation: the object is a
-    # portal admin but no longer active, so ``portal_admin`` is the last one.
-    stale_actor = user_factory(username="stale-admin", is_portal_admin=True, is_active=False)
+    stale_actor = user_factory(username="stale-admin", is_portal_admin=True)
+    set_user_active(actor=portal_admin, user=stale_actor, active=False)
 
-    with pytest.raises(AccountRuleViolation, match="letzte aktive Portal-Administrator"):
+    with pytest.raises(PermissionDenied):
         set_user_active(actor=stale_actor, user=portal_admin, active=False)
 
     portal_admin.refresh_from_db()
@@ -355,7 +356,7 @@ def test_a_colleague_admin_stays_manageable(client, portal_admin, user_factory):
     )
 
     colleague.refresh_from_db()
-    assert reset.status_code == 302 and deactivate.status_code == 302
+    assert reset.status_code == 200 and deactivate.status_code == 302
     assert colleague.must_change_password is True
     assert colleague.is_active is False
 
@@ -398,20 +399,14 @@ def test_invalid_account_forms_rerender_with_errors(client, portal_admin, user_f
         reverse("accounts:admin_user_edit", kwargs={"pk": crew_member.pk}),
         {"username": "portal-admin", "is_active": "on"},
     )
-    reset = client.post(
-        reverse("accounts:admin_user_reset_password", kwargs={"pk": crew_member.pk}),
-        {"temporary_password": "short"},
-    )
-
     crew_member.refresh_from_db()
-    for response in (create, edit, reset):
+    for response in (create, edit):
         assert response.status_code == 200
         assert response.templates[0].name == "accounts/user_form.html"
     assert create.context["form"].errors == {
         "username": ["Dieser Benutzername ist bereits vergeben."]
     }
     assert list(edit.context["form"].errors) == ["username"]
-    assert list(reset.context["form"].errors) == ["temporary_password"]
     assert crew_member.username == "crew-member"
     assert crew_member.must_change_password is False
 
@@ -433,8 +428,8 @@ def test_account_form_pages_render_an_unbound_form(client, portal_admin, user_fa
     response = client.get(reverse(route_name, kwargs=kwargs))
 
     assert response.status_code == 200
-    assert response.templates[0].name == "accounts/user_form.html"
     assert response.context["form"].is_bound is False
+    assert 'name="temporary_password"' not in response.content.decode()
 
 
 @pytest.mark.django_db
@@ -483,9 +478,9 @@ def test_account_forms_are_german(client, portal_admin, user_factory):
         reverse("accounts:admin_user_reset_password", kwargs={"pk": crew_member.pk})
     ).content.decode()
 
-    assert "Benutzername" in create and "Tempor&auml;res Passwort" in create.replace("ä", "&auml;")
+    assert "Benutzername" in create
     assert "Benutzername" in edit and "Aktiv" in edit
-    assert "Tempor&auml;res Passwort" in reset.replace("ä", "&auml;")
+    assert "Passwort zur&uuml;cksetzen" in reset
     for page in (create, edit, reset):
         assert "Username" not in page and "Password" not in page and "Active" not in page
 

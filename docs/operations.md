@@ -290,10 +290,12 @@ Invoke-RestMethod http://127.0.0.1:8000/healthz/
 There is no self-service "forgot password" flow. If a user (including a
 portal admin) is locked out:
 
-1. An existing portal admin can reset the affected account from the
-   admin-facing account management UI (see the accounts app), which sets
-   `must_change_password` so the user is forced to pick a new password on
-   next login.
+1. Another portal admin can reset the affected account from the account list.
+   The portal generates a temporary password and shows it on the result page
+   only. Copy it before leaving the page and share it with the player through
+   a private channel. The reset invalidates existing sessions and requires
+   the player to choose a new password at the next login. New accounts use
+   the same temporary-password handoff.
 2. If no portal admin account is usable either, an operator with shell
    access can reset a password directly:
 
@@ -301,10 +303,8 @@ portal admin) is locked out:
    docker compose exec portal python manage.py changepassword <username>
    ```
 
-   Both the assignment above and any password entered here should be
-   communicated to the user out-of-band and changed on first login — the
-   portal never logs password or session values (see §8), so there is no
-   way to recover a forgotten password from logs.
+   Share this password with the user out-of-band and ask them to change it
+   after signing in. The portal keeps only the password hash.
 3. If no portal admin exists at all (e.g. lost during a disaster
    recovery), create a fresh one with `bootstrap_admin` as in §4 step 4.
 
@@ -570,25 +570,30 @@ by itself after 15 minutes. Consequences to know about:
   `docker compose exec portal python manage.py shell -c "from accounts.models import LoginThrottle; LoginThrottle.objects.all().delete()"`.
 - Players behind one public shared address (one household, one NAT) share
   the per-address budget of 20. On a private/shared peer address (Docker
-  Desktop without `TRUSTED_PROXY_IPS`, section 2) there is no per-address
-  budget at all, and the username+address counter acts as a 5-failure
-  per-username counter for browsers without the device cookie.
+  Desktop without `TRUSTED_PROXY_IPS`, section 2), the username+address
+  counter acts as a 5-failure per-username counter for browsers without the
+  device cookie. Before checking any password in fallback mode, the portal
+  also reserves one slot from a deployment-wide budget of 60 checks per
+  minute (`LOGIN_FALLBACK_ATTEMPTS_PER_MINUTE`). This budget covers successes,
+  failures and known devices, resets automatically and uses the same generic
+  refusal. Requests with a trusted client address or a public direct peer
+  use the normal counters.
 - The same mechanism limits wrong "current password" attempts on the
   password-change page (10 per 15 minutes per account).
 
 **Passwords.** Argon2 is preferred; PBKDF2 stays in `PASSWORD_HASHERS` only so
 old hashes still verify, and they upgrade to Argon2 on the next successful
-login. Django equalises the response time of an unknown username by hashing a
-dummy password with the *preferred* hasher, so unknown and Argon2 accounts
-take equally long; an account whose hash is still PBKDF2 would take
-measurably longer and so reveal that it exists. To check whether any such
-account is left:
-`docker compose exec portal python manage.py shell -c "from accounts.models import User; print(list(User.objects.exclude(password__startswith='argon2$').values_list('username', flat=True)))"`.
-Reset those accounts (portal admin UI) and the question is closed.
+login. The account list marks remaining PBKDF2 hashes with
+`PBKDF2 – alter Passwort-Hash` so a portal admin can reset them. Until upgrade
+or reset, verification time can differ from Argon2, which Django also uses
+for the dummy hash on an unknown username.
 
 **Sessions.** A login lasts 14 days from the *last request* (the expiry
 slides, `SESSION_SAVE_EVERY_REQUEST`), so players who play regularly are not
-signed out and an abandoned cookie dies after two weeks. Expired session rows
+signed out and an abandoned cookie dies after two weeks. Deactivation and
+password resets invalidate all prior sessions for the affected account.
+Reactivation requires a fresh login. Deleting the account also invalidates
+its sessions. Expired session rows
 stay in the database until `manage.py clearsessions` removes them; it runs once
 every time the portal container starts (the image's start command, before
 gunicorn),
@@ -598,9 +603,25 @@ and by hand:
 docker compose exec portal python manage.py clearsessions
 ```
 
+**Throttle cleanup.** Sign-in and security events are written to the rotating
+audit file. Expired throttle rows are cleaned up on failed logins, and this
+command can prune them while the portal is idle:
+
+```powershell
+docker compose exec portal python manage.py prune_security_logs
+```
+
+Add `--dry-run` to count eligible rows. The command keeps rows newer than
+`LOGIN_THROTTLE_RETENTION_DAYS` (default 1) and any current blocks. Character
+sheet and network history remain append-only.
+
 **Database locking.** SQLite allows one writer at a time. The portal opens
 every write transaction with `BEGIN IMMEDIATE` and waits up to 20 seconds
 for the lock, so two players saving at the same moment queue up and the
 second one gets the normal "someone else changed this field" conflict (409)
-instead of a "database is locked" error (500). Nothing to configure.
+instead of a "database is locked" error (500). Account management takes the
+same write lock before reading the acting admin and then the target. An
+in-flight password change only saves if the verified hash and session
+generation still match. If another operation won the race, the player
+returns to the login page.
 

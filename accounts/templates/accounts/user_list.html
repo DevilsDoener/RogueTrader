@@ -56,6 +56,9 @@
               {% else %}
                 eigenes Passwort
               {% endif %}
+              {% if user.uses_legacy_password_hash %}
+                <span class="account-warning">PBKDF2 &ndash; alter Passwort-Hash</span>
+              {% endif %}
             </td>
             <td class="account-actions">
               <a class="button link-button" href="{% url 'accounts:admin_user_edit' user.pk %}">Bearbeiten</a>
