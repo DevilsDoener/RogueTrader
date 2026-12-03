@@ -73,9 +73,10 @@
   // Pin every page/canvas to the current fit*zoom scale. Reads only the
   // wrapper's own inline width (independent of the fixed-size page children),
   // so writing the child sizes below can never feed back into the measurement.
-  // The .is-scaled class is added when scaling succeeds. A viewer that
-  // first lays out at zero width stays fluid until a load or resize gives
-  // the wrapper a positive width.
+  // The .is-scaled class is only switched on once it has actually scaled
+  // (needs a positive width), so a viewer that first lays out at zero width
+  // (hidden pane, display:none ancestor) stays in the fluid fallback until a
+  // real width arrives via load/resize -- never a broken half-scaled state.
   function layout() {
     const available = wrapper.clientWidth;
     if (!available || !pages.length) return;

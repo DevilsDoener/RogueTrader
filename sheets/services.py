@@ -272,8 +272,13 @@ def _locked_owned_character(sheet_id: uuid.UUID, actor) -> CharacterSheet:
     except CharacterSheet.DoesNotExist as exc:
         raise SheetNotFound(f"No character sheet {sheet_id}") from exc
 
-    # Admin read access uses separate views. A foreign character and a
-    # missing character both raise SheetNotFound for any mutation.
+    # Permission check happens before anything else is revealed about the
+    # sheet's contents. Mutation is owner-only: a portal admin can *read* a
+    # character they don't own (through the separate admin views) but attempting
+    # to mutate or delete it is indistinguishable from the sheet not
+    # existing at all -- the service only ever raises SheetNotFound /
+    # FieldValidationError / FieldConflict, never a separate
+    # permission-denied exception.
     if not can_mutate_character(actor, sheet):
         raise SheetNotFound(f"No character sheet {sheet_id}")
     return sheet
