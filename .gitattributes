@@ -11,6 +11,11 @@
 # Windows and on Linux/CI alike. See docs/sheet-calibration.md.
 tests/fixtures/checkbox-rectangles.json text eol=crlf
 
+# Vendored third-party files are pinned byte for byte (SHA-256 in
+# core/tests/test_security_headers.py, taken from the LF form Git stores).
+# Never convert their line endings, or a fresh Windows checkout fails that test.
+static/vendor/** -text
+
 # Binary files: never touch line endings, never diff as text.
 *.png binary
 *.webp binary
