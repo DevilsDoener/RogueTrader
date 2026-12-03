@@ -35,8 +35,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Fail($Message) {
-    Write-Error $Message
-    exit 1
+    throw $Message
 }
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -61,11 +60,13 @@ try {
     # Staged in the data volume, not /tmp: the container's /tmp is a tmpfs (see
     # compose.yaml) and `docker cp` cannot read tmpfs mounts. The file is removed
     # again below.
-    $containerTempPath = "/data/backup-$timestamp.sqlite3.tmp"
+    $operationId = [Guid]::NewGuid().ToString("N")
+    $containerTempPath = "/data/backup-$operationId.sqlite3.tmp"
     $destFile = Join-Path $Destination $backupFileName
     $manifestFile = "$destFile.manifest.json"
+    $stagedFile = "$destFile.$operationId.partial"
 
-    if (Test-Path -LiteralPath $destFile) {
+    if ((Test-Path -LiteralPath $destFile) -or (Test-Path -LiteralPath $manifestFile)) {
         Fail "Refusing to overwrite existing file: $destFile"
     }
 
@@ -97,23 +98,38 @@ print(result)
 
     # The code goes in via stdin: Windows PowerShell 5.1 strips the double
     # quotes out of arguments passed to native programs, so `python -c` breaks.
-    $output = $backupScript | docker compose exec -T $Service python -
-    $backupExitCode = $LASTEXITCODE
-    if ($backupExitCode -ne 0) {
-        docker compose exec -T $Service rm -f $containerTempPath | Out-Null
-        Fail "Backup failed inside the container (exit code $backupExitCode): $output"
+    try {
+        $output = $backupScript | docker compose exec -T $Service python -
+        if ($LASTEXITCODE -ne 0) {
+            Fail "Backup failed inside the container (exit code $LASTEXITCODE): $output"
+        }
+        $integrityResult = ($output | Select-Object -Last 1).Trim()
+
+        $checksum = docker compose exec -T $Service sha256sum $containerTempPath
+        if ($LASTEXITCODE -ne 0 -or $checksum -notmatch '^[0-9a-f]{64}\s') {
+            Fail "Failed to calculate the SHA-256 inside the container."
+        }
+        $containerHash = ($checksum -split '\s+')[0]
+        docker compose cp "${Service}:${containerTempPath}" $stagedFile
+        if ($LASTEXITCODE -ne 0) {
+            Fail "Failed to copy the backup out of the container."
+        }
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $stagedFile).Hash.ToLowerInvariant()
+        if ($hash -ne $containerHash) {
+            Fail "SHA-256 mismatch after copying the backup."
+        }
+        [IO.File]::Move($stagedFile, $destFile)
     }
-    $integrityResult = ($output | Select-Object -Last 1).Trim()
-
-    docker compose cp "${Service}:${containerTempPath}" $destFile
-    if ($LASTEXITCODE -ne 0) {
+    finally {
+        if (Test-Path -LiteralPath $stagedFile) {
+            Remove-Item -LiteralPath $stagedFile
+        }
         docker compose exec -T $Service rm -f $containerTempPath | Out-Null
-        Fail "Failed to copy the backup out of the container."
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not remove the temporary container backup $containerTempPath."
+        }
     }
 
-    docker compose exec -T $Service rm -f $containerTempPath | Out-Null
-
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $destFile).Hash.ToLower()
     $sizeBytes = (Get-Item -LiteralPath $destFile).Length
 
     $manifest = [ordered]@{

@@ -39,6 +39,7 @@ Hinweis am Dateianfang. Dazu gehören:
 | Wiki-Kapitel: Liste, Reihenfolge, Slug, Gruppierung | `wiki/manifest.py` |
 | Charakter-Netzwerk (Figuren, Verbindungen, Sichtbarkeit) | `docs/charakter-netzwerk.md` |
 | Betrieb, Deployment, Backup, Kontowiederherstellung, Sicherheits-Header, Login-Schutz | `docs/operations.md` |
+| Akamai-Linode, Caddy, SSH-Deploy und Spielstandumzug | `docs/deployment-akamai.md` |
 | Einrichtung, CI (Abschnitt „CI“), Abnahmeliste, Projektüberblick | `README.md` |
 | Regelwerk-Wissensbasis (`content/`) | `00-FORTSCHRITT.md` |
 

@@ -72,14 +72,18 @@ elif not DEBUG:
             "python -c \"import secrets; print(secrets.token_urlsafe(50))\""
         )
 
+def _env_list(name: str) -> list[str]:
+    return [value for part in os.environ.get(name, "").split(",") if (value := part.strip())]
+
+
 # ALLOWED_HOSTS must be provided explicitly in production. The
 # 127.0.0.1/localhost fallback below is only safe for local development.
-_allowed_hosts_env = os.environ.get("DJANGO_ALLOWED_HOSTS")
-if not DEBUG and not _allowed_hosts_env:
+_configured_hosts = _env_list("DJANGO_ALLOWED_HOSTS")
+if not DEBUG and not _configured_hosts:
     raise ImproperlyConfigured(
         "DJANGO_ALLOWED_HOSTS must be set explicitly when DJANGO_DEBUG is false"
     )
-ALLOWED_HOSTS = (_allowed_hosts_env or "127.0.0.1,localhost").split(",")
+ALLOWED_HOSTS = _configured_hosts or ["127.0.0.1", "localhost"]
 
 # Loopback addresses are always accepted, in addition to whatever the
 # operator configures above -- the container's own HEALTHCHECK (and the
@@ -107,11 +111,7 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 # docs/operations.md section 2); only then is TRUSTED_PROXY_HEADER believed.
 # "x-real-ip" (a header the proxy overwrites) or "x-forwarded-for" (the
 # rightmost entry that is not itself a trusted proxy).
-TRUSTED_PROXY_IPS = [
-    entry.strip()
-    for entry in os.environ.get("TRUSTED_PROXY_IPS", "").split(",")
-    if entry.strip()
-]
+TRUSTED_PROXY_IPS = _env_list("TRUSTED_PROXY_IPS")
 for _proxy_entry in TRUSTED_PROXY_IPS:
     try:
         ip_network(_proxy_entry, strict=False)
@@ -160,6 +160,7 @@ SECURE_HSTS_SECONDS = 60 * 60 * 24 * 365 if ENABLE_HSTS else 0
 # includeSubDomains and preload widen that to every subdomain of the registrable
 # domain and invite submission to browsers' preload list; each is its own
 # opt-in (default off) and only has an effect together with ENABLE_HSTS=1.
+# Deployment checks W005/W021 are expected when these domain-wide options are off.
 SECURE_HSTS_INCLUDE_SUBDOMAINS = (
     ENABLE_HSTS and os.environ.get("HSTS_INCLUDE_SUBDOMAINS", "0") == "1"
 )
@@ -281,7 +282,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': os.environ.get("DATABASE_PATH", BASE_DIR / "data" / "db.sqlite3"),
+        'NAME': _database_file,
         'OPTIONS': {
             # Take SQLite's write lock when a transaction *begins* and wait up
             # to 20 s for it. With the default deferred BEGIN, two writers that
@@ -297,7 +298,7 @@ DATABASES = {
 # SQLite backups made by hand (``manage.py backup_db``, see docs/operations.md).
 # The default sits next to the database.
 BACKUP_DIR = Path(
-    os.environ.get("BACKUP_DIR") or Path(str(DATABASES["default"]["NAME"])).parent / "backups"
+    os.environ.get("BACKUP_DIR") or _database_file.parent / "backups"
 )
 BACKUP_KEEP_DAYS = int(os.environ.get("BACKUP_KEEP_DAYS") or 14)
 
@@ -400,11 +401,7 @@ WIKI_DEFAULT_CONTENT_ALLOWLIST = wiki_manifest.ALLOWLIST
 # An empty or whitespace-only value falls back to the manifest rather than
 # serving nothing: compose.yaml passes ${WIKI_CONTENT_ALLOWLIST:-} through, so
 # "set but empty" is the normal case when no override is configured.
-_wiki_allowlist_override = tuple(
-    filename.strip()
-    for filename in os.environ.get("WIKI_CONTENT_ALLOWLIST", "").split(",")
-    if filename.strip()
-)
+_wiki_allowlist_override = tuple(_env_list("WIKI_CONTENT_ALLOWLIST"))
 WIKI_CONTENT_ALLOWLIST = _wiki_allowlist_override or WIKI_DEFAULT_CONTENT_ALLOWLIST
 # Top-level sections whose heading matches one of these (casefolded) patterns
 # are transcription bookkeeping, not rules: per-chapter PDF page audits left in

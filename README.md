@@ -1,5 +1,7 @@
 # Rogue Trader Portal
 
+Für die Bereitstellung auf Akamai Linode siehe [Akamai-Deployment](docs/deployment-akamai.md).
+
 [![CI](https://github.com/DevilsDoener/RogueTrader/actions/workflows/ci.yml/badge.svg)](https://github.com/DevilsDoener/RogueTrader/actions/workflows/ci.yml)
 
 A self-hosted Django portal for a private Rogue Trader game group: a

@@ -12,6 +12,11 @@ code. Its data lives in the Docker volume `portal-data`, not in
 `data/db.sqlite3` (that is only the dev database). Run every step from the
 repo root, in this order, and stop at the first failure.
 
+## Akamai server
+
+For the Ubuntu / Caddy deployment, follow `docs/deployment-akamai.md` and use
+`scripts/deploy-server.ps1`. The sequence below applies to the local portal.
+
 ## Before
 
 - The full suite must be green (`AGENTS.md`, "Tests"): build and push need it.

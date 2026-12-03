@@ -5,6 +5,9 @@
 # Windows PowerShell scripts keep CRLF in every checkout.
 *.ps1 text eol=crlf
 
+# Linux server scripts must also run directly from a Windows-created archive.
+*.sh text eol=lf
+
 # The calibration manifest (tests/fixtures/checkbox-calibration-manifest.json)
 # pins the SHA-256 of this file as it looks with CRLF endings. Git stores it
 # with LF, so pin the working-tree form to CRLF: the digest then matches on

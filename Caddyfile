@@ -1,12 +1,27 @@
-# TLS reverse proxy. {$DOMAIN} comes from .env (compose passes it in).
-# Caddy handles HTTPS certificates (Let's Encrypt) and the HTTP->HTTPS redirect.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+# Explicit HTTP redirect so it uses the same response-header policy as HTTPS.
+http://{$DOMAIN} {
+	header -Server
+	redir https://{$DOMAIN}{uri} permanent
+}
+
 {$DOMAIN} {
+	header -Server
 	encode zstd gzip
 	request_body {
 		max_size 5MB
 	}
-	reverse_proxy 172.30.0.10:8000 {
-		# header_up replaces whatever the client sent, so it cannot be spoofed.
+	reverse_proxy {$PORTAL_UPSTREAM:127.0.0.1:8000} {
 		header_up X-Real-IP {remote_host}
+		# Caddy replaces incoming X-Forwarded-For when no trusted proxies are configured.
+		header_up X-Forwarded-Proto https
+		header_up -X-Forwarded-Protocol
+		header_up -X-Forwarded-Ssl
 	}
 }
+
+import {$CADDY_WWW_CONFIG:/etc/caddy/disabled/*.caddy}

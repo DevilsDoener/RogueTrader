@@ -125,6 +125,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate Compose and Caddy
+        env:
+          DJANGO_SECRET_KEY: config-validation-only-abcdefghijklmnopqrstuvwxyz0123456789
+          DJANGO_ALLOWED_HOSTS: example.com
+          PUBLIC_BASE_URL: https://example.com
+          DOMAIN: example.com
+        run: |
+          docker compose config --quiet
+          compose=(docker compose -f compose.yaml -f compose.server.yaml --profile server)
+          "${compose[@]}" config --quiet
+          "${compose[@]}" run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile
+          CADDY_WWW_CONFIG=/etc/caddy/www.caddy "${compose[@]}" run --rm --no-deps -T caddy \
+            caddy validate --config /etc/caddy/Caddyfile
+
       - name: Build the image
         run: docker build --tag rogue-trader-portal:ci .
 

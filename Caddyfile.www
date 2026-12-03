@@ -1,0 +1,4 @@
+http://www.{$DOMAIN}, https://www.{$DOMAIN} {
+	header -Server
+	redir https://{$DOMAIN}{uri} permanent
+}

@@ -268,6 +268,25 @@ def test_https_security_is_enabled_in_production(production_settings):
     )
 
 
+def test_allowed_hosts_are_trimmed_and_empty_entries_are_ignored(settings_from_env):
+    settings = settings_from_env(
+        **{**PRODUCTION_ENV, "DJANGO_ALLOWED_HOSTS": "portal.example.com, , other.example.com "}
+    )
+    assert settings.ALLOWED_HOSTS == [
+        "portal.example.com", "other.example.com", "127.0.0.1", "localhost",
+    ]
+
+
+def test_a_blank_database_path_uses_one_default_for_data_and_logs(settings_from_env):
+    settings = settings_from_env(**{**PRODUCTION_ENV, "DATABASE_PATH": ""})
+    database = settings.BASE_DIR / "data" / "db.sqlite3"
+    assert settings.DATABASES["default"]["NAME"] == database
+    expected_audit_log = database.parent / "logs" / "audit.log"
+    expected_backups = database.parent / "backups"
+    assert expected_audit_log == settings.AUDIT_LOG_FILE
+    assert expected_backups == settings.BACKUP_DIR
+
+
 def test_csrf_trusted_origins_derive_from_public_base_url(production_settings):
     assert production_settings.CSRF_TRUSTED_ORIGINS == ["https://portal.example.com"]
 

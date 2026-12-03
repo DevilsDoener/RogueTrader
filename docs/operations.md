@@ -1,5 +1,7 @@
 # Operations Guide: Proxmox Deployment
 
+For Akamai Linode and the Caddy server profile, see [Akamai deployment](deployment-akamai.md).
+
 This guide covers running the Rogue Trader portal in production behind a
 reverse proxy on Proxmox, plus the day-two operations (backups, restores,
 account recovery, log inspection) that keep it running.
