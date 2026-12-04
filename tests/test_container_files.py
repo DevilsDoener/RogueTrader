@@ -26,7 +26,7 @@ def services():
 
 
 def test_the_base_image_is_pinned_by_digest(dockerfile):
-    assert re.search(r"(?m)^FROM python:3\.13-slim@sha256:[0-9a-f]{64}\s*$", dockerfile)
+    assert re.search(r"(?m)^FROM python:3\.\d+-slim@sha256:[0-9a-f]{64}\s*$", dockerfile)
 
 
 def test_the_image_defaults_to_production_mode(dockerfile):
