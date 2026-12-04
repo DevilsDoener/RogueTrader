@@ -68,7 +68,7 @@ $remoteBackup = ''
 $allowEmpty = if ($InitializeEmpty) { 'yes' } else { 'no' }
 
 try {
-    git -C $repoRoot archive '--format=tar' -o $archive $revision
+    git -C $repoRoot -c core.autocrlf=false -c core.eol=lf archive '--format=tar' -o $archive $revision
     if ($LASTEXITCODE -ne 0) { throw 'git archive failed.' }
 
     scp @sshOptions $archive "${User}@${copyHost}:$remoteArchive"
