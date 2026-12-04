@@ -330,11 +330,12 @@ or guess a location on your behalf.
 
 ### Automatic daily backups
 
-There is no automatic backup service. `compose.yaml` only runs the `portal`;
+The standalone `compose.yaml` only runs the `portal`;
 take snapshots by hand with `scripts/backup.ps1` (above). The management
 command `python manage.py backup_db` still exists (consistent, session-free,
 integrity-checked copy into `BACKUP_DIR`) and can be run on demand or from a
-job of your own.
+job of your own. The Akamai server profile runs a daily backup sidecar
+as described in the [Akamai deployment guide](deployment-akamai.md#backups-und-rollback).
 
 Restore a copy with `scripts/restore.ps1` (section 8). The checksum step is
 skipped for copies without a manifest (the script says so); the integrity

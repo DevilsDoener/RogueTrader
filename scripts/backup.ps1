@@ -78,7 +78,7 @@ try {
 import sqlite3
 import sys
 
-source = sqlite3.connect("/data/db.sqlite3")
+source = sqlite3.connect("file:/data/db.sqlite3?mode=ro", uri=True)
 destination = sqlite3.connect("$containerTempPath")
 try:
     with destination:
