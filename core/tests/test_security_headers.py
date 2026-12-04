@@ -20,6 +20,7 @@ from config.security_headers import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKIPPED_DIRS = {
     ".venv",
+    ".worktrees",
     "staticfiles",
     "node_modules",
     "graphify-out",
