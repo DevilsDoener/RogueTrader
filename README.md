@@ -183,7 +183,7 @@ New-Item -ItemType Directory -Force data   # the SQLite file's folder (git-ignor
 image installs); `requirements-dev.txt` adds the test and tooling packages
 (pytest, pytest-django, Playwright, Pillow, Ruff). Both are hash-pinned lock files
 compiled from `requirements.in` and `requirements-dev.in` with pip-tools
-(`pip-compile --generate-hashes --strip-extras`, under Python 3.13 like the
+(`pip-compile --generate-hashes --strip-extras`, under Python 3.15 like the
 image); recompile `requirements.txt` first, since the dev lock is
 constrained by it.
 
@@ -306,7 +306,7 @@ job has read-only repository access. Actions are pinned by commit SHA.
 | Job | What it does |
 |---|---|
 | **Lint** | `ruff check .` on Python 3.12, after a hash-checked install of both lock files (`pip install --require-hashes -r requirements.txt -r requirements-dev.txt`). |
-| **Test** (Python 3.12 and 3.13) | The same hash-checked install, Chromium via `playwright install --with-deps`, then the full `pytest -q` (unit, integration, Playwright end-to-end, visual regression), `python -m sheets.layout --check`, `manage.py check` and `manage.py makemigrations --check --dry-run`. 3.12 is the development interpreter, 3.13 the one in the Docker image. If a test fails, the renders in `tests/visual/` are uploaded as an artifact. |
+| **Test** (Python 3.12, 3.13 and 3.15) | The same hash-checked install, Chromium via `playwright install --with-deps`, then the full `pytest -q` (unit, integration, Playwright end-to-end, visual regression), `python -m sheets.layout --check`, `manage.py check` and `manage.py makemigrations --check --dry-run`. 3.12 is the development interpreter, and 3.15 runs in the Docker image. If a test fails, the renders in `tests/visual/` are uploaded as an artifact. |
 | **Docker image** | Builds the image, starts it the production way (`DJANGO_DEBUG=false`, read-only root filesystem, no capabilities, a throwaway secret key generated in the job) and waits for `/healthz/` to return 200. |
 
 `.github/workflows/security.yml` runs `pip-audit` against both lock files every
